@@ -36,8 +36,10 @@ export function validateCalibrationData(value, observedAt) {
       ...(row.resume_queued !== undefined ? {resume_queued: row.resume_queued} : {})};
   });
   if (runs.filter(row => row.status === "running").length > 1) reject();
+  // A recorded unit may resume after later units have finished.
+  const allRunsRecorded = runs.every(row => row.status !== "queued");
   for (let i = 1; i < runs.length; i++)
-    if (runs[i].status !== "queued" && runs.slice(0, i).some(row => row.status === "queued" || row.status === "running")) reject();
+    if (!allRunsRecorded && runs[i].status !== "queued" && runs.slice(0, i).some(row => row.status === "queued" || row.status === "running")) reject();
   return {version: 1, partition: "calibration", dt_fs: 1, sample_interval_steps: 20, runs};
 }
 

@@ -69,6 +69,33 @@ test("one unit at a time, in the recorded order",()=>{
   Object.assign(value.runs[1],{status:"queued",step:0,samples:0,guards_pass:null,recorded_at:null});
   assert.throws(()=>validateCalibrationData(value,at));
 });
+function resumedFixture(active=0){
+  const value=fixture();
+  value.runs.forEach(row=>Object.assign(row,{step:100000,status:"completed",samples:5001,guards_pass:true,recorded_at:at,stop_reason:null}));
+  Object.assign(value.runs[active],{step:20000,status:"running",samples:1001});
+  return value;
+}
+test("a recorded earlier unit can resume after later units have completed",()=>{
+  for(const active of [0,1,2]){
+    const input=resumedFixture(active),value=validateCalibrationData(input,at),view=calibrationPresentation(value);
+    assert.deepEqual(value,input);assert.equal(view.complete,3);
+    assert.equal(view.rows[active].label,"Running");assert.equal(view.rows[active].percent,20);
+    assert.match(view.summary,/1 running/);assert.match(view.summary,/3 complete/);
+  }
+});
+test("a continuation cannot relax pending-unit order",()=>{
+  const value=resumedFixture();
+  Object.assign(value.runs[1],{step:0,status:"queued",samples:0,guards_pass:null,recorded_at:null});
+  assert.throws(()=>validateCalibrationData(value,at));
+});
+test("recorded continuations still permit only one active unit",()=>{
+  const value=resumedFixture();Object.assign(value.runs[2],{step:40000,status:"running",samples:2001});
+  assert.throws(()=>validateCalibrationData(value,at));
+});
+test("an actually running continuation cannot retain a resume queued label",()=>{
+  const value=resumedFixture();value.runs[0].resume_queued=true;
+  assert.throws(()=>validateCalibrationData(value,at));
+});
 test("saved completion cannot turn a stopped run into a successful run",()=>{
   const value=fixture();Object.assign(value.runs[0],{step:100000,samples:5001});
   const view=calibrationPresentation(validateCalibrationData(value,at));
