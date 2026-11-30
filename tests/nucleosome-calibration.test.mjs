@@ -27,6 +27,28 @@ test("queued rows cannot invent saved samples or guards",()=>{
     const value=fixture();Object.assign(value.runs[2],patch);assert.throws(()=>validateCalibrationData(value,at));
   }
 });
+test("a queued continuation retains the original stopped evidence and both display labels",()=>{
+  const input=fixture();input.runs[0].resume_queued=true;
+  const value=validateCalibrationData(input,at),view=calibrationPresentation(value);
+  assert.deepEqual(value,input);assert.equal(view.complete,0);
+  assert.equal(view.rows[0].status,"stopped");assert.equal(view.rows[0].percent,10);
+  assert.equal(view.rows[0].label,"Stopped · incomplete · resume queued");
+  assert.equal(view.rows[0].short_label,"Incomplete · queued");
+  assert.match(view.summary,/1 incomplete/);assert.match(view.summary,/1 resume queued/);
+  assert.equal(view.rows[1].label,"Running");assert.equal(view.rows[2].label,"Queued");
+});
+test("resume queued requires a boolean and an incomplete passing-guard controller stop",()=>{
+  for(const flag of [null,"true",1,{}]){
+    const value=fixture();value.runs[0].resume_queued=flag;
+    assert.throws(()=>validateCalibrationData(value,at));
+  }
+  for(const patch of [{status:"running",stop_reason:null},{status:"completed",step:100000,samples:5001,stop_reason:null},
+    {status:"queued",step:0,samples:0,guards_pass:null,recorded_at:null,stop_reason:null},
+    {stop_reason:"guard",guards_pass:false},{step:100000,samples:5001}]){
+    const value=fixture();Object.assign(value.runs[0],patch,{resume_queued:true});
+    assert.throws(()=>validateCalibrationData(value,at));
+  }
+});
 test("exact four IDs and the original 100000-step cap are required",()=>{
   for(const mutate of [v=>v.runs.pop(),v=>v.runs[0].id="other",v=>v.runs[2].id=v.runs[1].id,v=>v.runs[1].cap=200000]){
     const value=fixture();mutate(value);assert.throws(()=>validateCalibrationData(value,at));
@@ -59,6 +81,7 @@ test("near-complete running progress remains below 100 percent",()=>{
 });
 test("nested progress round-trips through the original publisher-compared activities",()=>{
   const base=structuredClone(INITIAL_SNAPSHOT),calibration=fixture();
+  calibration.runs[0].resume_queued=true;
   calibration.runs.filter(r=>r.recorded_at).forEach(r=>r.recorded_at=base.information_updated_at);
   const old=validateSnapshot(base);base.activities=[{label:"Calibration",detail:"Synthetic saved progress.",state:"active",calibration_data:calibration}];
   const snapshot=validateSnapshot(base),response=publicSnapshot(snapshot,"automatic",Date.parse(base.information_updated_at));

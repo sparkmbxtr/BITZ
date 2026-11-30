@@ -13,6 +13,9 @@ export function validateCalibrationData(value, observedAt) {
       || !["queued", "running", "completed", "stopped"].includes(row.status)
       || !Number.isInteger(row.samples) || row.samples < 0
       || ![true, false, null].includes(row.guards_pass)) reject();
+    if (row.resume_queued !== undefined && typeof row.resume_queued !== "boolean") reject();
+    if (row.resume_queued === true && (row.status !== "stopped"
+      || row.stop_reason !== "controller" || row.guards_pass !== true || row.step === row.cap)) reject();
     if (row.status === "queued") {
       if (row.step !== 0 || row.samples !== 0 || row.guards_pass !== null
         || row.recorded_at !== null || row.stop_reason !== null) reject();
@@ -29,7 +32,8 @@ export function validateCalibrationData(value, observedAt) {
         || (row.status === "running" && row.step === row.cap)) reject();
     }
     return {id, cap: 100000, step: row.step, status: row.status, samples: row.samples,
-      guards_pass: row.guards_pass, recorded_at: row.recorded_at, stop_reason: row.stop_reason};
+      guards_pass: row.guards_pass, recorded_at: row.recorded_at, stop_reason: row.stop_reason,
+      ...(row.resume_queued !== undefined ? {resume_queued: row.resume_queued} : {})};
   });
   if (runs.filter(row => row.status === "running").length > 1) reject();
   for (let i = 1; i < runs.length; i++)
@@ -44,11 +48,15 @@ export function calibrationPresentation(value) {
     matched_control_0pN: "Matched · 0 pN", matched_control_12pN: "Matched · 12 pN"};
   const counts = {running: 0, queued: 0, completed: 0, stopped: 0};
   value.runs.forEach(row => counts[row.status]++);
+  const resumeQueued = value.runs.filter(row => row.resume_queued === true).length;
   const labels = {running: "Running", queued: "Queued", completed: "Complete", stopped: "Stopped · incomplete"};
   const summary = [counts.running && counts.running + " running", counts.queued && counts.queued + " queued",
-    counts.completed && counts.completed + " complete", counts.stopped && counts.stopped + " incomplete"].filter(Boolean).join(" · ");
+    counts.completed && counts.completed + " complete", counts.stopped && counts.stopped + " incomplete",
+    resumeQueued && resumeQueued + " resume queued"].filter(Boolean).join(" · ");
   return {complete: counts.completed, summary, rows: value.runs.map(row => ({...row,
-    name: names[row.id], label: labels[row.status], percent: row.step / row.cap * 100,
+    name: names[row.id], label: labels[row.status] + (row.resume_queued === true ? " · resume queued" : ""),
+    short_label: row.status === "stopped" ? "Incomplete" + (row.resume_queued === true ? " · queued" : "") : labels[row.status],
+    percent: row.step / row.cap * 100,
     time_ps: row.step * value.dt_fs / 1000, duration_ps: row.cap * value.dt_fs / 1000}))};
 }
 
