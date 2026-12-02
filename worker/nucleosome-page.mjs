@@ -199,6 +199,7 @@ ${PHONE_LAYOUT_CSS}
     var calibrationRows=$('calibration-runs');calibrationRows.replaceChildren();
     calibration.rows.forEach(function(item){
       var row=node('div','calibration-run');row.dataset.calibrationId=item.id;row.dataset.state=item.status;
+      if(item.history){row.title=item.history;row.setAttribute('aria-description',item.history)}
       var title=node('div','calibration-run-title'),state=node('span','calibration-run-state');state.append(node('span','calibration-state-full',item.label),node('span','calibration-state-short',item.short_label));title.append(node('span','calibration-name',item.name),state);row.append(title);
       var track=node('div','run-track'),fill=node('div','run-fill');fill.style.width=item.percent+'%';track.append(fill);
       track.setAttribute('role','progressbar');track.setAttribute('aria-label',item.name+' saved calibration steps');track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax',String(item.cap));track.setAttribute('aria-valuenow',String(item.step));track.setAttribute('aria-valuetext',nf.format(item.step)+' of '+nf.format(item.cap)+' saved steps; '+item.label);row.append(track);

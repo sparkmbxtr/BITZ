@@ -43,7 +43,8 @@ export function validateActivities(value, observedAt) {
       || (progress.status === "stopped" && a.state !== "blocked")
       || (!progress.budget_approved && a.state !== "blocked"))) throw Error("Validation activity state rejected");
     const calibration = a.calibration_data != null ? validateCalibrationData(a.calibration_data, observedAt) : null;
-    if (calibration && ((a.state === "active" && !calibration.runs.some(r => r.status === "running")) || (a.state === "complete" && !calibration.runs.every(r => r.status === "completed")) || (a.state !== "active" && calibration.runs.some(r => r.status === "running")))) throw Error("Calibration activity state rejected");
+    const currentRuns = calibration?.runs.map(r => calibration.continuation?.id === r.id ? calibration.continuation : r);
+    if (currentRuns && ((a.state === "active" && !currentRuns.some(r => r.status === "running")) || (a.state === "complete" && !currentRuns.every(r => r.status === "completed")) || (a.state !== "active" && currentRuns.some(r => r.status === "running")))) throw Error("Calibration activity state rejected");
     return {label:a.label,detail:a.detail,state:a.state,
       ...(calibration ? {calibration_data:calibration} : {}),
       ...(progress ? {validation_data:progress} : {})};
