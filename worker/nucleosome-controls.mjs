@@ -1,3 +1,4 @@
+import {validateForceScouts} from "./nucleosome-force-scouts.mjs";
 const IDS = ["free-601-A","free-601-B","free-601-C","free-control-A","free-control-B","free-control-C","apo-A","apo-B","apo-C"];
 export const CONTROL_LABELS = Object.fromEntries(IDS.map(id => [id, id.replace("free-601","601 DNA").replace("free-control","Control DNA").replace("apo","Apo").replace(/-([ABC])$/, " $1")]));
 const instant = value => typeof value === "string" && value.length <= 40 && Number.isFinite(Date.parse(value));
@@ -30,9 +31,10 @@ export function validateControls(value, observedAt) {
 }
 export function validateActivities(value, observedAt) {
   if (value == null) return undefined;
-  if (!Array.isArray(value) || value.length > 6) throw Error("Activities rejected");
+  if (!Array.isArray(value) || value.length > 7 || (value.length === 7 && !value.some(a => a?.force_scouts != null))) throw Error("Activities rejected");
   if (value.filter(a => a?.validation_data != null).length > 1) throw Error("Duplicate validation data activity");
   if (value.filter(a => a?.calibration_data != null).length > 1) throw Error("Duplicate calibration activity");
+  if (value.filter(a => a?.force_scouts != null).length > 1) throw Error("Duplicate force scout activity");
   return value.map(a => {
     if (!a || typeof a.label !== "string" || !a.label.trim() || a.label.length > 80
       || typeof a.detail !== "string" || a.detail.length > 200
@@ -45,7 +47,10 @@ export function validateActivities(value, observedAt) {
     const calibration = a.calibration_data != null ? validateCalibrationData(a.calibration_data, observedAt) : null;
     const currentRuns = calibration?.runs.map(r => calibration.continuation?.id === r.id ? calibration.continuation : r);
     if (currentRuns && ((a.state === "active" && !currentRuns.some(r => r.status === "running")) || (a.state === "complete" && !currentRuns.every(r => r.status === "completed")) || (a.state !== "active" && currentRuns.some(r => r.status === "running")))) throw Error("Calibration activity state rejected");
+    const scouts=a.force_scouts!=null?validateForceScouts(a.force_scouts,observedAt):null;
+    if(scouts&&((scouts.runs.some(r=>r.status==="running")&&a.state!=="active")||(a.state==="complete"&&!scouts.runs.every(r=>r.status==="completed"))||(a.state==="active"&&!scouts.runs.some(r=>r.status==="running"))))throw Error("Force scout activity state rejected");
     return {label:a.label,detail:a.detail,state:a.state,
+      ...(scouts?{force_scouts:scouts}:{}),
       ...(calibration ? {calibration_data:calibration} : {}),
       ...(progress ? {validation_data:progress} : {})};
   });

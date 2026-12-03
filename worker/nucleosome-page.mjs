@@ -1,3 +1,4 @@
+import {FORCE_SCOUT_CSS, forceScoutPresentation} from "./nucleosome-force-scouts.mjs";
 import {CALIBRATION_CSS, calibrationPresentation} from "./nucleosome-calibration.mjs";
 import {PHONE_LAYOUT_CSS} from "./nucleosome-phone-layout.mjs";
 import {FITTED_LAYOUT_CSS, createFittedLayout} from "./nucleosome-fit-layout.mjs";
@@ -71,6 +72,7 @@ ${FITTED_LAYOUT_CSS}
 ${FULLSCREEN_CSS}
 ${VALIDATION_DATA_CSS}
 ${CALIBRATION_CSS}
+${FORCE_SCOUT_CSS}
 ${PHONE_LAYOUT_CSS}
 
 </style>
@@ -100,6 +102,7 @@ ${PHONE_LAYOUT_CSS}
 </div>
 <section class="panel validation-panel" id="validation-panel" aria-labelledby="validation-heading"><div class="panel-head"><h2 class="panel-title" id="validation-heading">Validation data</h2><span class="panel-hint" id="validation-total">—</span></div><div class="validation-body"><div class="validation-state" id="validation-state" role="status">Awaiting verified plan</div><div id="validation-runs"></div></div></section>
 </div>
+<section class="panel calibration-panel" id="force-scout-panel" aria-labelledby="force-scout-heading" hidden><div class="panel-head"><h2 class="panel-title" id="force-scout-heading">Force tests · exploratory</h2><span class="panel-hint" id="force-scout-summary"></span></div><div class="calibration-body"><div class="calibration-grid force-scout-grid" id="force-scout-runs"></div><p class="calibration-note">Opening unvalidated · heldout blocked</p></div></section>
 <section class="panel calibration-panel" id="calibration-panel" aria-labelledby="calibration-heading" hidden><div class="panel-head"><h2 class="panel-title" id="calibration-heading">100 ps calibration benchmarks</h2><span class="panel-hint" id="calibration-summary"></span></div><div class="calibration-body"><div class="calibration-grid" id="calibration-runs"></div><p class="calibration-note"><span class="calibration-note-full">Bars show saved steps. Stopped runs remain incomplete; calibration is not physical validation.</span><span class="calibration-note-short">Calibration only; stopped runs are incomplete.</span></p></div></section>
 </div>
 <section class="stages" id="stages" aria-label="Study stages"></section>
@@ -129,6 +132,7 @@ ${PHONE_LAYOUT_CSS}
   function svgNode(tag,attributes){var n=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.keys(attributes).forEach(function(k){n.setAttribute(k,attributes[k])});return n}
   var stageModel=(${stagePresentation.toString()});
   var validationModel=(${validationDataPresentation.toString()});
+  var forceScoutModel=(${forceScoutPresentation.toString()});
   var calibrationModel=(${calibrationPresentation.toString()});
   var fittedLayout=(${createFittedLayout.toString()})(document,window,function(){render()});
   (${createFullscreenControl.toString()})(document,window,function(){fittedLayout.update()});
@@ -200,12 +204,25 @@ ${PHONE_LAYOUT_CSS}
     calibration.rows.forEach(function(item){
       var row=node('div','calibration-run');row.dataset.calibrationId=item.id;row.dataset.state=item.status;
       if(item.history){row.title=item.history;row.setAttribute('aria-description',item.history)}
-      var title=node('div','calibration-run-title'),state=node('span','calibration-run-state');state.append(node('span','calibration-state-full',item.label),node('span','calibration-state-short',item.short_label));title.append(node('span','calibration-name',item.name),state);row.append(title);
+      var title=node('div','calibration-run-title'),state=node('span','calibration-run-state');state.append(node('span','calibration-state-full',item.label),node('span','calibration-state-short',item.short_label));var calibrationName=node('span','calibration-name');calibrationName.append(node('span','calibration-name-full',item.name),node('span','calibration-name-short',item.name.replace('Matched','Ctrl').replace(' · ',' ').replace(' pN','pN')));title.append(calibrationName,state);row.append(title);
       var track=node('div','run-track'),fill=node('div','run-fill');fill.style.width=item.percent+'%';track.append(fill);
       track.setAttribute('role','progressbar');track.setAttribute('aria-label',item.name+' saved calibration steps');track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax',String(item.cap));track.setAttribute('aria-valuenow',String(item.step));track.setAttribute('aria-valuetext',nf.format(item.step)+' of '+nf.format(item.cap)+' saved steps; '+item.label);row.append(track);
       var stats=node('div','calibration-stats');stats.append(node('span',null,nf.format(item.step)+' / '+nf.format(item.cap)+' steps'),node('span','calibration-percent',item.percent.toFixed(2)+'%'));row.append(stats);
       row.append(node('div','calibration-time',item.time_ps.toLocaleString('en-US',{maximumFractionDigits:2})+' / '+item.duration_ps+' ps · '+nf.format(item.samples)+' samples'));
       calibrationRows.append(row);
+    });
+    var scoutActivity=(data.activities||[]).find(function(a){return a.force_scouts});
+    var scouts=forceScoutModel(scoutActivity?scoutActivity.force_scouts:null);
+    $('content').setAttribute('data-has-force-scouts',String(!!scouts.rows.length));
+    $('force-scout-panel').hidden=!scouts.rows.length;$('force-scout-summary').textContent=scouts.summary;
+    var scoutRows=$('force-scout-runs');scoutRows.replaceChildren();
+    scouts.rows.forEach(function(item){
+      var row=node('div','calibration-run');row.dataset.scoutId=item.id;row.dataset.state=item.status;
+      var title=node('div','calibration-run-title');var name=node('span','calibration-name');name.append(node('span','scout-name-full',item.name),node('span','scout-name-short',item.short_name));title.append(name,node('span','calibration-run-state',item.label));row.append(title);
+      var track=node('div','run-track'),fill=node('div','run-fill');fill.style.width=item.percent+'%';track.append(fill);
+      track.setAttribute('role','progressbar');track.setAttribute('aria-label',item.name+' saved force-test steps');track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100000');track.setAttribute('aria-valuenow',String(item.step));row.append(track);
+      var stats=node('div','calibration-stats');stats.append(node('span',null,nf.format(item.step)+' / 100,000'),node('span','calibration-percent',item.percent.toFixed(2)+'%'));row.append(stats);
+      row.append(node('div','calibration-time',item.time_ps.toLocaleString('en-US',{maximumFractionDigits:2})+' / 100 ps'));scoutRows.append(row);
     });
     if(current){
       $('active-name').textContent=controlLabels[current.id]||labels[current.id];$('active-percent').textContent=(current.step/1000)+'%';
@@ -270,6 +287,7 @@ ${PHONE_LAYOUT_CSS}
       var queuedCalibrations=calibration.rows.filter(function(r){return r.status==='queued'}).length;
       if(queuedCalibrations)todo.push(queuedCalibrations+' queued');
     }
+    if(scouts.rows.length){var runningScout=scouts.rows.find(function(r){return r.status==='running'});todo=[runningScout?runningScout.name+': '+runningScout.time_ps.toLocaleString('en-US',{maximumFractionDigits:2})+' / 100 ps saved':scouts.summary,'Opening labels unvalidated; heldout blocked'].concat(layout.compact?[]:(data.next_actions||[]))}
     $('activity-label').textContent=Date.now()-Date.parse(data.information_updated_at)>900000?'LAST OBSERVED':'NOW / NEXT';
     $('next').replaceChildren();todo.slice(0,4).forEach(function(item){$('next').append(node('span','activity-item',item))});
     var safety=data.guard_summary,expired=Boolean(safety&&safety.armed&&Date.now()>Date.parse(safety.controller_deadline_at));
