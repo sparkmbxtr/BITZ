@@ -60,6 +60,17 @@ test("the scientific definition keeps six guards and distinguishes the control a
   assert.doesNotMatch(EXPERIMENT_DESIGN_HTML, /bd2191e46892|ff82a474-aa58|ccarenv_b64|202611013/);
 });
 
+test("the design describes the fixed force scouts as exploratory after numerical qualification", () => {
+  const scouts = EXPERIMENT_DESIGN_HTML.match(/<li id="force-scouts">([\s\S]*?)<\/li>/)?.[1];
+  assert.ok(scouts);
+  assert.match(scouts, /After numerical qualification/);
+  assert.match(scouts, /Six exploratory force scouts/);
+  assert.match(scouts, /2, 5 and 12 pN/);
+  assert.match(scouts, /100,000 steps \(100 ps\) per scout/);
+  assert.match(scouts, /Opening labels remain unvalidated, and refinement and held-out runs remain blocked/);
+  assert.doesNotMatch(EXPERIMENT_DESIGN_HTML, /After numerical and opening\/noise validation/);
+});
+
 test("yellow and Bordeaux text have readable contrast", () => {
   const luminance = hex => {
     const rgb = hex.match(/\w\w/g).map(value => parseInt(value, 16) / 255)
