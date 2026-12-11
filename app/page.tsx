@@ -11,7 +11,15 @@ import {
   type DisplayUpdateView,
 } from "@/lib/display-updates";
 
-type RoomName = "LAB" | "OFFICE";
+type RoomName = "LAB" | "OFFICE" | "GAS CYLINDER ROOM";
+
+const VIEW_OPTIONS = [
+  { id: "split", label: "LAB + OFFICE" },
+  { id: "lab", label: "LAB" },
+  { id: "office", label: "OFFICE" },
+  { id: "cylinder", label: "GAS CYLINDER ROOM" },
+] as const;
+type BoardView = (typeof VIEW_OPTIONS)[number]["id"];
 
 type Sample = {
   timestamp: number;
@@ -24,6 +32,7 @@ type Sample = {
   oxygen: number | null;
   tvoc: number | null;
   hcho: number | null;
+  hcl?: number | null;
   pm1: number | null;
   pm25: number | null;
   pm4: number | null;
@@ -51,11 +60,15 @@ type RoomData = {
   latest: Sample | null;
 };
 
+type HistoryWindow = { from: number; to: number };
+type CylinderFeed = { configured: boolean; room: RoomData; coverage?: HistoryWindow };
+
 type DashboardData = {
   live: boolean;
   fetchedAt: number;
   historyHours: number;
   analysisMinutes: number;
+  coverage?: HistoryWindow;
   outdoor?: OutdoorData | null;
   rooms: { lab: RoomData; office: RoomData };
 };
@@ -79,6 +92,7 @@ type GraphDefinition = {
   secondaryUnit?: string;
   secondary?: Selector;
   band: (value: number | null) => ReferenceBand;
+  hcl?: true;
   markSecondary?: (value: number) => boolean;
   outdoor?: {
     primary: (sample: OutdoorSample) => number | null;
@@ -89,6 +103,7 @@ type GraphDefinition = {
 const DISPLAY_SESSION_STORAGE_KEY = "bitz-display-session-v1";
 const DISPLAY_SESSION_HEADER = "X-BITZ-Display-Session";
 const EMPTY_ROOM = (name: RoomName): RoomData => ({ name, samples: [], latest: null });
+const EMPTY_CYLINDER_ROOM = EMPTY_ROOM("GAS CYLINDER ROOM");
 const EMPTY_DATA: DashboardData = {
   live: false,
   fetchedAt: 0,
@@ -99,6 +114,11 @@ const EMPTY_DATA: DashboardData = {
 };
 
 let inMemoryDisplaySession = "";
+
+function readBoardView(): BoardView {
+  const requested = new URLSearchParams(window.location.search).get("view");
+  return VIEW_OPTIONS.find(({ id }) => id === requested)?.id ?? "split";
+}
 
 function isTizenDisplay() {
   return typeof window !== "undefined" && /Tizen|SMART-TV|TizenBrowser/i.test(window.navigator.userAgent);
@@ -167,7 +187,10 @@ function chronologicalByTimestamp<T extends { timestamp: number }>(samples: T[])
 
 function normalizeRoom(room: RoomData | undefined, name: RoomName): RoomData {
   const samples = chronologicalByTimestamp(Array.isArray(room?.samples) ? room.samples : []);
-  return { name, samples, latest: samples.at(-1) ?? room?.latest ?? null };
+  const lastSample = samples.at(-1);
+  const latest = room?.latest && room.latest.timestamp >= (lastSample?.timestamp ?? -Infinity)
+    ? room.latest : lastSample ?? null;
+  return { name, samples, latest };
 }
 
 function normalizeDashboardData(payload: DashboardData): DashboardData {
@@ -239,6 +262,15 @@ function latestValue(samples: Sample[], selector: Selector) {
   return null;
 }
 
+function latestHcl(room: RoomData) {
+  if (typeof room.latest?.hcl === "number" && Number.isFinite(room.latest.hcl)) return room.latest;
+  for (let index = room.samples.length - 1; index >= 0; index--) {
+    const sample = room.samples[index];
+    if (typeof sample.hcl === "number" && Number.isFinite(sample.hcl)) return sample;
+  }
+  return null;
+}
+
 function pmBalance(sample: Sample) {
   const available = [sample.pm1, sample.pm25, sample.pm4, sample.pm10]
     .filter((value): value is number => value !== null && Number.isFinite(value));
@@ -281,8 +313,8 @@ function bandForParticles(value: number | null): ReferenceBand {
   return "upper";
 }
 
-function graphDefinitions(room: RoomName, outdoor: OutdoorData | null): GraphDefinition[] {
-  return [
+function graphDefinitions(room: RoomName, outdoor: OutdoorData | null, showHcl: boolean): GraphDefinition[] {
+  const definitions: GraphDefinition[] = [
     {
       title: "TVOC / HCHO",
       primaryLabel: "TVOC",
@@ -339,6 +371,19 @@ function graphDefinitions(room: RoomName, outdoor: OutdoorData | null): GraphDef
       markSecondary: (value) => value > 90,
     },
   ];
+  if (showHcl) {
+    const hcl: GraphDefinition = {
+      title: "HYDROGEN CHLORIDE",
+      primaryLabel: "HCl",
+      primaryUnit: "µg/m³",
+      primary: (sample) => sample.hcl ?? null,
+      band: () => "unknown",
+      hcl: true,
+    };
+    if (room === "GAS CYLINDER ROOM") definitions.unshift(hcl);
+    else definitions.push(hcl);
+  }
+  return definitions;
 }
 
 function pointPath(samples: Sample[], selector: Selector, start: number, end: number, min: number, max: number) {
@@ -364,16 +409,17 @@ function outdoorValueAt(samples: OutdoorSample[], selector: (sample: OutdoorSamp
   return nearest && nearest.distance <= 90 * 60_000 ? nearest.value : null;
 }
 
-function HistoryGraph({ samples, definition, outdoor, analysisMinutes }: {
+function HistoryGraph({ samples, definition, outdoor, analysisMinutes, coverage }: {
   samples: Sample[];
   definition: GraphDefinition;
   outdoor: OutdoorData | null;
   analysisMinutes: number;
+  coverage?: HistoryWindow;
 }) {
   const geometry = useMemo(() => {
-    const ordered = chronologicalByTimestamp(samples);
-    const start = ordered[0]?.timestamp ?? 0;
-    const end = ordered.at(-1)?.timestamp ?? start + 1;
+    const ordered = chronologicalByTimestamp(samples).filter(sample => !coverage || (sample.timestamp >= coverage.from && sample.timestamp <= coverage.to));
+    const start = coverage?.from ?? ordered[0]?.timestamp ?? 0;
+    const end = coverage?.to ?? ordered.at(-1)?.timestamp ?? start + 1;
     const primaryValues = values(ordered, definition.primary);
     const secondaryValues = definition.secondary ? values(ordered, definition.secondary) : [];
     const primaryScale = primaryValues.length ? { min: Math.min(...primaryValues), max: Math.max(...primaryValues) } : null;
@@ -382,9 +428,11 @@ function HistoryGraph({ samples, definition, outdoor, analysisMinutes }: {
     const secondaryPoints = definition.secondary && secondaryScale
       ? pointPath(ordered, definition.secondary, start, end, secondaryScale.min, secondaryScale.max)
       : [];
-    const primaryPath = primaryPoints.map((point, index) => `${index ? "L" : "M"}${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ");
+    const primaryPath = definition.hcl
+      ? hclHistoryPath(ordered, primaryPoints)
+      : primaryPoints.map((point, index) => `${index ? "L" : "M"}${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ");
     const secondaryPath = secondaryPoints.map((point, index) => `${index ? "L" : "M"}${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ");
-    const zones = ordered.map((sample, index) => {
+    const zones = (definition.hcl ? [] : ordered).map((sample, index) => {
       const x = ((sample.timestamp - start) / Math.max(end - start, 1)) * 100;
       const previous = index ? ((ordered[index - 1].timestamp - start) / Math.max(end - start, 1)) * 100 : 0;
       const next = index < ordered.length - 1 ? ((ordered[index + 1].timestamp - start) / Math.max(end - start, 1)) * 100 : 100;
@@ -441,15 +489,15 @@ function HistoryGraph({ samples, definition, outdoor, analysisMinutes }: {
       recentBoundary: ordered.length ? Math.max(0, ((end - analysisMinutes * 60_000 - start) / Math.max(end - start, 1)) * 100) : 100,
       primaryOutdoor,
       secondaryOutdoor,
-      empty: ordered.length === 0,
+      empty: definition.hcl ? primaryPoints.length === 0 : ordered.length === 0,
     };
-  }, [samples, definition, outdoor, analysisMinutes]);
+  }, [samples, definition, outdoor, analysisMinutes, coverage]);
 
   return (
     <div className="sensor-chart" role="img" aria-label={`${definition.title}, 24-hour history in Europe/Berlin local time`}>
       <Scale scale={geometry.primaryScale} unit={definition.primaryUnit} />
       <div className="sensor-plot">
-        {geometry.empty ? <div className="sensor-empty">NO CURRENT DATA</div> : null}
+        {geometry.empty ? <div className="sensor-empty">{definition.hcl ? "NO HCl READINGS IN THIS WINDOW" : "NO CURRENT DATA"}</div> : null}
         <svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
           {geometry.zones.map((zone, index) => <rect key={`${zone.from}-${index}`} x={zone.from} y="3" width={Math.max(.12, zone.to - zone.from)} height="25" className={`reference-band band-${zone.band}`} />)}
           {geometry.primaryOutdoor ? <path d={geometry.primaryOutdoor} className="outdoor-fill outdoor-fill-primary" /> : null}
@@ -469,6 +517,26 @@ function HistoryGraph({ samples, definition, outdoor, analysisMinutes }: {
   );
 }
 
+function hclHistoryPath(samples: Sample[], points: { x: number; y: number }[]) {
+  // Use the room's upload cadence to avoid joining HCl observations across an outage.
+  const intervals = samples.slice(1).map((sample, index) => sample.timestamp - samples[index].timestamp).sort((a, b) => a - b);
+  const typicalInterval = intervals[Math.floor((intervals.length - 1) / 2)] ?? 0;
+  const maxGap = Math.min(20 * 60_000, Math.max(5 * 60_000, typicalInterval * 3));
+  let previous: number | null = null;
+  let index = 0;
+  return samples.flatMap(sample => {
+    if (sample.hcl == null || !Number.isFinite(sample.hcl)) {
+      previous = null;
+      return [];
+    }
+    const point = points[index++];
+    const position = `${point.x.toFixed(2)},${point.y.toFixed(2)}`;
+    const joinsPrevious = previous !== null && sample.timestamp - previous <= maxGap;
+    previous = sample.timestamp;
+    return [joinsPrevious ? `L${position}` : `M${position} L${position}`];
+  }).join(" ");
+}
+
 function Scale({ scale, unit, secondary = false }: { scale: { min: number; max: number } | null; unit: string; secondary?: boolean }) {
   if (!scale) return <div className={`sensor-axis ${secondary ? "axis-secondary" : "axis-primary"}`} />;
   const marks = scale.min === scale.max
@@ -482,13 +550,16 @@ function Scale({ scale, unit, secondary = false }: { scale: { min: number; max: 
   return <div className={`sensor-axis ${secondary ? "axis-secondary" : "axis-primary"}`}>{marks.map((mark, index) => <span key={index} style={{ top: `${mark.top}%` }}>{formatValue(mark.value, digits)}</span>)}</div>;
 }
 
-function GraphPanel({ room, definition, outdoor, analysisMinutes }: {
+function GraphPanel({ room, definition, outdoor, analysisMinutes, coverage, clock }: {
   room: RoomData;
   definition: GraphDefinition;
   outdoor: OutdoorData | null;
   analysisMinutes: number;
+  coverage?: HistoryWindow;
+  clock: number;
 }) {
-  const primaryValue = latestValue(room.samples, definition.primary);
+  const hcl = definition.hcl ? latestHcl(room) : null;
+  const primaryValue = definition.hcl ? hcl?.hcl : latestValue(room.samples, definition.primary);
   const secondaryValue = definition.secondary ? latestValue(room.samples, definition.secondary) : null;
   const primaryDigits = definition.primaryUnit === "%" ? 2 : ["°C", "µg/m³", "g/m³", "mg/m³"].includes(definition.primaryUnit) ? 1 : 0;
   const secondaryDigits = definition.secondaryUnit === "mg/m³" ? 2 : ["µg/m³", "g/m³"].includes(definition.secondaryUnit ?? "") ? 1 : 0;
@@ -497,18 +568,37 @@ function GraphPanel({ room, definition, outdoor, analysisMinutes }: {
       <header className="graph-heading">
         <strong>{definition.title}</strong>
         <div className="graph-values">
-          <span className="graph-primary-value"><b>{definition.primaryLabel}</b> {formatValue(primaryValue, primaryDigits)} {definition.primaryUnit}</span>
+          <span className="graph-primary-value"><b>{definition.primaryLabel}</b> {formatValue(primaryValue, primaryDigits)} {definition.primaryUnit}
+            {hcl ? <small> · {berlinDateTime(hcl.timestamp)}{clock - hcl.timestamp > 5 * 60_000 ? " · STALE" : ""}</small> : null}
+          </span>
           {definition.secondary ? <span className="graph-secondary-value"><b>{definition.secondaryLabel}</b> {formatValue(secondaryValue, secondaryDigits)} {definition.secondaryUnit}</span> : null}
         </div>
       </header>
-      <HistoryGraph samples={room.samples} definition={definition} outdoor={outdoor} analysisMinutes={analysisMinutes} />
+      <HistoryGraph samples={room.samples} definition={definition} outdoor={outdoor} analysisMinutes={analysisMinutes} coverage={definition.hcl ? coverage : undefined} />
     </section>
   );
 }
 
-function RoomGraphs({ room, outdoor, analysisMinutes }: { room: RoomData; outdoor: OutdoorData | null; analysisMinutes: number }) {
-  const definitions = useMemo(() => graphDefinitions(room.name, outdoor), [room.name, outdoor]);
-  return <div className="graphs-shell">{definitions.map((definition) => <GraphPanel key={definition.title} room={room} definition={definition} outdoor={outdoor} analysisMinutes={analysisMinutes} />)}</div>;
+function RoomGraphs({ room, outdoor, analysisMinutes, coverage, clock }: {
+  room: RoomData; outdoor: OutdoorData | null; analysisMinutes: number; coverage?: HistoryWindow; clock: number;
+}) {
+  const showHcl = room.name === "GAS CYLINDER ROOM" || latestHcl(room) !== null;
+  const definitions = useMemo(() => graphDefinitions(room.name, outdoor, showHcl), [room.name, outdoor, showHcl]);
+  return <div className="graphs-shell" data-graph-count={definitions.length}>
+    {definitions.map((definition) => <GraphPanel key={definition.title} room={room} definition={definition} outdoor={outdoor} analysisMinutes={analysisMinutes} coverage={coverage} clock={clock} />)}
+  </div>;
+}
+
+function RoomOverview({ room, clock }: { room: RoomData; clock: number }) {
+  const ageMinutes = room.latest ? Math.max(0, Math.floor((clock - room.latest.timestamp) / 60_000)) : null;
+  const fresh = room.latest !== null && clock - room.latest.timestamp <= 5 * 60_000;
+  return <header className="room-overview">
+    <h2>{room.name}</h2>
+    <span className={`feed-dot ${fresh ? "has-data" : ""}`} aria-hidden="true" />
+    <span className="feed-time">{room.latest
+      ? `${berlinDateTime(room.latest.timestamp)} · ${ageMinutes} MIN${fresh ? "" : " · STALE"}`
+      : "NO CURRENT DATA"}</span>
+  </header>;
 }
 
 export default function Home() {
@@ -517,11 +607,24 @@ export default function Home() {
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
   const [ownerSetup] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("setup") === "owner");
   const [data, setData] = useState<DashboardData>(EMPTY_DATA);
-  const [selectedRoom, setSelectedRoom] = useState<RoomName>("OFFICE");
+  const [view, setView] = useState<BoardView>("split");
+  const [cylinder, setCylinder] = useState<CylinderFeed | null>(null);
+  const [cylinderUnavailable, setCylinderUnavailable] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
+  const isCylinderView = view === "cylinder";
   const [refreshing, setRefreshing] = useState(false);
   const [connectionChecking, setConnectionChecking] = useState(false);
   const [presentationMode, setPresentationMode] = useState(false);
+
+  useEffect(() => { setView(readBoardView()); }, []);
+
+  function selectView(next: BoardView) {
+    setView(next);
+    const url = new URL(window.location.href);
+    if (next === "split") url.searchParams.delete("view");
+    else url.searchParams.set("view", next);
+    window.history.replaceState(window.history.state, "", url.toString());
+  }
 
   const grantDashboardAccess = useCallback((sessionToken?: string) => {
     if (sessionToken) storeDisplaySession(sessionToken);
@@ -666,12 +769,47 @@ export default function Home() {
   }, [authorized, apiConnected, checkConnection]);
 
   useEffect(() => {
-    if (!authorized || !apiConnected) return;
+    if (!authorized || !apiConnected || isCylinderView) return;
     const immediate = window.setTimeout(() => void loadData(), 0);
     const refresh = window.setInterval(() => void loadData(), 120_000);
+    return () => { window.clearTimeout(immediate); window.clearInterval(refresh); };
+  }, [authorized, apiConnected, loadData, isCylinderView]);
+
+  useEffect(() => {
+    if (!authorized) return;
     const ticker = window.setInterval(() => setClock(Date.now()), 15_000);
-    return () => { window.clearTimeout(immediate); window.clearInterval(refresh); window.clearInterval(ticker); };
-  }, [authorized, apiConnected, loadData]);
+    return () => window.clearInterval(ticker);
+  }, [authorized]);
+
+  useEffect(() => {
+    if (!authorized || view !== "cylinder") return;
+    const controller = new AbortController();
+    const loadCylinder = async () => {
+      try {
+        const response = await dashboardFetch("/api/airq?room=cylinder", { cache: "no-store", signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (response.status === 401) {
+          clearDisplaySession();
+          setCylinder(null);
+          setApiConnected(null);
+          setAuthorized(false);
+          return;
+        }
+        if (!response.ok) throw new Error("Gas Cylinder Room feed unavailable");
+        const payload = (await response.json()) as CylinderFeed;
+        if (typeof payload.configured !== "boolean" || !payload.room) throw new Error("Gas Cylinder Room feed unavailable");
+        if (!controller.signal.aborted) {
+          setCylinder({ ...payload, room: normalizeRoom(payload.room, "GAS CYLINDER ROOM") });
+          setCylinderUnavailable(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setCylinderUnavailable(true);
+      }
+    };
+    const immediate = window.setTimeout(() => void loadCylinder(), 0);
+    const refresh = window.setInterval(() => void loadCylinder(), 120_000);
+    return () => { controller.abort(); window.clearTimeout(immediate); window.clearInterval(refresh); };
+  }, [authorized, view]);
 
   useEffect(() => {
     const onFullscreenChange = () => { if (!document.fullscreenElement) setPresentationMode(false); };
@@ -694,37 +832,48 @@ export default function Home() {
     await dashboardFetch("/api/auth", { method: "DELETE" }).catch(() => undefined);
     clearDisplaySession();
     setAuthorized(false);
+    setCylinder(null);
     setApiConnected(null);
   }
 
   if (authorized !== true) return <AccessGate checking={authorized === null} verifierReady={passwordVerifierReady} onGranted={grantDashboardAccess} />;
-  if (apiConnected !== true) {
+  if (apiConnected !== true && view !== "cylinder") {
     if (ownerSetup && apiConnected === false) return <ApiKeySetup onConnected={() => setApiConnected(true)} />;
     return <ConnectionPending checking={apiConnected === null || connectionChecking} onRetry={checkConnection} />;
   }
 
-  const room = selectedRoom === "OFFICE" ? data.rooms.office : data.rooms.lab;
-  const ageMinutes = room.latest ? Math.max(0, Math.floor((clock - room.latest.timestamp) / 60_000)) : null;
-  const fresh = room.latest !== null && clock - room.latest.timestamp <= 5 * 60_000;
+  const rooms = view === "split" ? [data.rooms.lab, data.rooms.office]
+    : view === "cylinder" ? [cylinder?.room ?? EMPTY_CYLINDER_ROOM]
+    : [data.rooms[view]];
+  const cylinderNotice = cylinderUnavailable ? "GAS CYLINDER ROOM FEED TEMPORARILY UNAVAILABLE"
+    : !cylinder ? "CHECKING GAS CYLINDER ROOM FEED"
+    : !cylinder.configured ? "AWAITING GAS CYLINDER ROOM DEVICE" : null;
 
   return (
     <main className={`sensor-board ${presentationMode ? "is-fullscreen" : ""}`}>
       <header className="sensor-toolbar">
-        <nav className="room-switcher" aria-label="Select monitored room">
-          {(["OFFICE", "LAB"] as const).map((name) => (
-            <button key={name} type="button" className={selectedRoom === name ? "is-selected" : ""} aria-pressed={selectedRoom === name} onClick={() => setSelectedRoom(name)}>{name}</button>
+        <nav className="room-switcher" aria-label="Select monitoring view">
+          {VIEW_OPTIONS.map(({ id, label }) => (
+            <button key={id} type="button" className={view === id ? "is-selected" : ""} aria-pressed={view === id} onClick={() => selectView(id)}>{label}</button>
           ))}
         </nav>
         <strong className="sensor-title">BITZ AIR MONITORING</strong>
         <div className="sensor-controls">
-          <span className={`feed-dot ${fresh ? "has-data" : ""}`} aria-hidden="true" />
-          <span className="feed-time">{room.latest ? `${berlinDateTime(room.latest.timestamp)} · ${ageMinutes} MIN${fresh ? "" : " · STALE"}` : `${selectedRoom} · NO CURRENT DATA`}</span>
-          {refreshing ? <span className="refreshing">UPDATING</span> : null}
+          {refreshing && view !== "cylinder" ? <span className="refreshing">UPDATING</span> : null}
           <button type="button" onClick={lockBoard}>LOCK</button>
           <button type="button" onClick={toggleFullscreen}>{presentationMode ? "EXIT" : "FULL SCREEN"}</button>
         </div>
       </header>
-      <RoomGraphs room={room} outdoor={data.outdoor ?? null} analysisMinutes={data.analysisMinutes || 60} />
+      <div className={`room-views ${view === "split" ? "room-views-split" : ""}`}>
+        {rooms.map(room => (
+          <section className="room-view" key={room.name} aria-label={room.name}>
+            <RoomOverview room={room} clock={clock} />
+            {view === "cylinder" && cylinderNotice ? <p className="room-feed-notice" role="status">{cylinderNotice}</p> : null}
+            <RoomGraphs room={room} outdoor={data.outdoor ?? null} analysisMinutes={data.analysisMinutes || 60}
+              coverage={view === "cylinder" ? cylinder?.coverage : data.coverage} clock={clock} />
+          </section>
+        ))}
+      </div>
     </main>
   );
 }

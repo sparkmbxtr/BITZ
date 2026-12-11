@@ -18,6 +18,7 @@ type Sample = {
   oxygen: number | null;
   tvoc: number | null;
   hcho: number | null;
+  hcl: number | null;
   pm1: number | null;
   pm25: number | null;
   pm4: number | null;
@@ -144,7 +145,7 @@ function normalizedFieldName(value: string) {
 
 const KNOWN_ENVIRONMENTAL_FIELDS = new Set([
   "timestamp", "temperature", "humidity", "humidityabs", "co2", "co", "oxygen", "tvoc",
-  "ch2om10", "hcho", "pm1", "pm1m10", "pm1sps30", "pm25", "pm25m10", "pm25sps30",
+  "ch2om10", "hcho", "hcl", "pm1", "pm1m10", "pm1sps30", "pm25", "pm25m10", "pm25sps30",
   "pm4", "pm4m10", "pm4sps30", "pm10", "pm10m10", "pm10sps30", "pressure",
   "pressurerel", "dewpt", "dewpoint", "dco2dt", "dhdt", "sound", "soundmax", "health",
   "performance",
@@ -207,6 +208,7 @@ function normalize(record: RawRecord, includeAdditionalEnvironmental = false): S
     oxygen: numberValue(record, "oxygen"),
     tvoc: numberValue(record, "tvoc"),
     hcho: numberValue(record, "ch2o_m10", "hcho"),
+    hcl: numberValue(record, "hcl"),
     pm1: numberValue(record, "pm1", "pm_1", "pm1_m10", "pm1_sps30"),
     pm25: numberValue(record, "pm2_5", "pm25", "pm_2_5", "pm2_5_m10", "pm2_5_sps30"),
     pm4: numberValue(record, "pm4", "pm_4", "pm4_m10", "pm4_sps30"),
@@ -235,6 +237,7 @@ function mergeSupplementalSample(history: Sample[], supplemental: Sample | null)
     const existing = history[existingIndex];
     history[existingIndex] = {
       ...existing,
+      hcl: existing.hcl ?? supplemental.hcl,
       pm1: existing.pm1 ?? supplemental.pm1,
       pm25: existing.pm25 ?? supplemental.pm25,
       pm4: existing.pm4 ?? supplemental.pm4,
@@ -246,7 +249,7 @@ function mergeSupplementalSample(history: Sample[], supplemental: Sample | null)
   return history.sort((a, b) => a.timestamp - b.timestamp);
 }
 
-function roomSnapshot(name: "LAB" | "OFFICE", history: Sample[], range: TimeRange) {
+function roomSnapshot(name: "LAB" | "OFFICE" | "GAS CYLINDER ROOM", history: Sample[], range: TimeRange) {
   return { name, samples: history.filter(sample => sample.timestamp >= range.from && sample.timestamp <= range.to), latest: history.at(-1) ?? null };
 }
 
@@ -519,6 +522,34 @@ async function buildDashboardPayload(
   };
 }
 
+async function configuredApiKey(request: Request, runtimeEnv: Record<string, unknown>, sessionSecret: string | null) {
+  const environmentKey = runtimeEnv.AIRQ_API_KEY;
+  if (typeof environmentKey === "string") return environmentKey;
+  if (sessionSecret === null) return null;
+  return await readStoredApiKey(sessionSecret).catch(() => null) ?? await apiKeyFromRequest(request, sessionSecret);
+}
+
+async function gasCylinderRoomResponse(request: Request, url: URL, runtimeEnv: Record<string, unknown>, sessionSecret: string) {
+  const headers = { "Cache-Control": "no-store, max-age=0" };
+  let coverage: TimeRange;
+  try {
+    coverage = requestedRange(url, false);
+  } catch {
+    return Response.json({ error: "Invalid room time range" }, { status: 400, headers });
+  }
+  const deviceId = runtimeEnv.AIRQ_GAS_CYLINDER_ROOM_DEVICE_ID;
+  const configured = typeof deviceId === "string" && deviceId.trim() !== "";
+  let history: Sample[] = [];
+  if (configured) {
+    const apiKey = await configuredApiKey(request, runtimeEnv, sessionSecret);
+    if (!apiKey) {
+      return Response.json({ error: "Live air-Q connection is not configured" }, { status: 503, headers });
+    }
+    history = await fetchRoom(deviceId.trim(), apiKey, coverage, false).catch(() => []);
+  }
+  return Response.json({ configured, room: roomSnapshot("GAS CYLINDER ROOM", history, coverage), coverage }, { headers });
+}
+
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
   const exportRequested = requestUrl.searchParams.get("export") === "1";
@@ -526,6 +557,12 @@ export async function GET(request: Request) {
   const runtimeEnv = env as unknown as Record<string, unknown>;
   const sessionSecret = runtimeEnv.DASHBOARD_SESSION_SECRET;
   const sessionAuthorized = typeof sessionSecret === "string" && await isAuthorized(request, sessionSecret);
+  if (requestUrl.searchParams.get("room") === "cylinder") {
+    if (!sessionAuthorized) {
+      return Response.json({ error: "Authorization required" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    return gasCylinderRoomResponse(request, requestUrl, runtimeEnv, sessionSecret);
+  }
   const monitorExportToken = runtimeEnv.MONITOR_EXPORT_TOKEN;
   const exportAuthorized = exportRequested && (
     (typeof monitorExportToken === "string" && await isBearerAuthorized(request, monitorExportToken))
@@ -534,13 +571,7 @@ export async function GET(request: Request) {
   if (!sessionAuthorized && !exportAuthorized) {
     return Response.json({ error: "Authorization required" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
-  const environmentKey = runtimeEnv.AIRQ_API_KEY;
-  const storedApiKey = sessionAuthorized && typeof sessionSecret === "string"
-    ? await readStoredApiKey(sessionSecret).catch(() => null) ?? await apiKeyFromRequest(request, sessionSecret)
-    : null;
-  const apiKey = typeof environmentKey === "string"
-    ? environmentKey
-    : storedApiKey;
+  const apiKey = await configuredApiKey(request, runtimeEnv, sessionAuthorized ? sessionSecret : null);
   const labId = runtimeEnv.AIRQ_LAB_DEVICE_ID;
   const officeId = runtimeEnv.AIRQ_OFFICE_DEVICE_ID;
   if (typeof apiKey !== "string" || typeof labId !== "string" || typeof officeId !== "string") {

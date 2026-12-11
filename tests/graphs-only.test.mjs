@@ -7,17 +7,21 @@ const route = await readFile(new URL("../app/api/airq/route.ts", import.meta.url
 const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
 const layout = await readFile(new URL("../app/layout.tsx", import.meta.url), "utf8");
 
-test("OFFICE is the landing room and both rooms use one shared graph renderer", () => {
-  assert.match(page, /useState<RoomName>\("OFFICE"\)/);
-  assert.match(page, /\(\["OFFICE", "LAB"\] as const\)\.map/);
+test("the dashboard defaults to Lab and Office together and supports individual room URLs", () => {
+  assert.match(page, /useState<BoardView>\("split"\)/);
+  assert.match(page, /view === "split" \? \[data\.rooms\.lab, data\.rooms\.office\]/);
+  for (const id of ["lab", "office", "cylinder"]) assert.match(page, new RegExp(`id: "${id}"`));
   assert.match(page, /className="room-switcher"/);
+  assert.match(page, /searchParams\.set\("view", next\)/);
+  assert.match(page, /"\/api\/airq\?room=cylinder"/);
+  assert.match(page, /AWAITING GAS CYLINDER ROOM DEVICE/);
   assert.match(page, /<RoomGraphs room=\{room\}/);
   assert.equal((page.match(/<RoomGraphs room=/g) ?? []).length, 1);
   assert.match(page, /lab: normalizeRoom\(payload\.rooms\?\.lab, "LAB"\)/);
   assert.match(page, /office: normalizeRoom\(payload\.rooms\?\.office, "OFFICE"\)/);
 });
 
-test("the dashboard contains exactly the five full-screen graph definitions", () => {
+test("the five core graphs remain available and HCl is displayed when applicable", () => {
   for (const title of [
     "TVOC / HCHO",
     "CO₂ / ABSOLUTE HUMIDITY",
@@ -25,7 +29,9 @@ test("the dashboard contains exactly the five full-screen graph definitions", ()
     "OXYGEN / CO",
     "PARTICLES / SOUND MAX",
   ]) assert.match(page, new RegExp(title));
-  assert.equal((page.match(/title: "/g) ?? []).length, 5);
+  assert.match(page, /room\.name === "GAS CYLINDER ROOM" \|\| latestHcl\(room\) !== null/);
+  assert.match(page, /title: "HYDROGEN CHLORIDE",\s+primaryLabel: "HCl",\s+primaryUnit: "µg\/m³"/);
+  assert.match(page, /NO HCl READINGS IN THIS WINDOW/);
   assert.match(css, /grid-template-rows: repeat\(5, minmax\(142px, 1fr\)\)/);
 });
 

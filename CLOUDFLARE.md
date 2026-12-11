@@ -47,9 +47,17 @@ These production secrets stay on the backend Worker. Never copy them to the
 - `AIRQ_API_KEY`
 - `AIRQ_LAB_DEVICE_ID`
 - `AIRQ_OFFICE_DEVICE_ID`
+- `AIRQ_GAS_CYLINDER_ROOM_DEVICE_ID` (optional)
 - `DASHBOARD_PASSWORD_HASH`
 - `DASHBOARD_SESSION_SECRET`
 - `MONITOR_EXPORT_TOKEN`
+
+Set `AIRQ_GAS_CYLINDER_ROOM_DEVICE_ID` on the existing `spark` backend once
+the Gas Cylinder Room device is registered with the air-Q account used by
+`AIRQ_API_KEY`. Until then, its display option shows that the sensor is
+unconfigured. Its session-protected live feed is requested separately from
+the Lab and Office feeds and their weekly export. HCl readings use the air-Q
+channel's µg/m³ values and are available wherever the sensor supplies them.
 
 `MONITOR_EXPORT_TOKEN` is a separate server-to-server secret for importing the
 weekly sensor history. It is accepted only as a Bearer authorization header for
