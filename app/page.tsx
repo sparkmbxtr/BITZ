@@ -14,9 +14,8 @@ import {
 type RoomName = "LAB" | "OFFICE" | "GAS CYLINDER ROOM";
 
 const VIEW_OPTIONS = [
-  { id: "split", label: "LAB + OFFICE" },
-  { id: "lab", label: "LAB" },
   { id: "office", label: "OFFICE" },
+  { id: "lab", label: "LAB" },
   { id: "cylinder", label: "GAS CYLINDER ROOM" },
 ] as const;
 type BoardView = (typeof VIEW_OPTIONS)[number]["id"];
@@ -117,7 +116,7 @@ let inMemoryDisplaySession = "";
 
 function readBoardView(): BoardView {
   const requested = new URLSearchParams(window.location.search).get("view");
-  return VIEW_OPTIONS.find(({ id }) => id === requested)?.id ?? "split";
+  return VIEW_OPTIONS.find(({ id }) => id === requested)?.id ?? "office";
 }
 
 function isTizenDisplay() {
@@ -607,7 +606,7 @@ export default function Home() {
   const [apiConnected, setApiConnected] = useState<boolean | null>(null);
   const [ownerSetup] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("setup") === "owner");
   const [data, setData] = useState<DashboardData>(EMPTY_DATA);
-  const [view, setView] = useState<BoardView>("split");
+  const [view, setView] = useState<BoardView>("office");
   const [cylinder, setCylinder] = useState<CylinderFeed | null>(null);
   const [cylinderUnavailable, setCylinderUnavailable] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
@@ -621,7 +620,7 @@ export default function Home() {
   function selectView(next: BoardView) {
     setView(next);
     const url = new URL(window.location.href);
-    if (next === "split") url.searchParams.delete("view");
+    if (next === "office") url.searchParams.delete("view");
     else url.searchParams.set("view", next);
     window.history.replaceState(window.history.state, "", url.toString());
   }
@@ -842,9 +841,7 @@ export default function Home() {
     return <ConnectionPending checking={apiConnected === null || connectionChecking} onRetry={checkConnection} />;
   }
 
-  const rooms = view === "split" ? [data.rooms.lab, data.rooms.office]
-    : view === "cylinder" ? [cylinder?.room ?? EMPTY_CYLINDER_ROOM]
-    : [data.rooms[view]];
+  const room = view === "cylinder" ? cylinder?.room ?? EMPTY_CYLINDER_ROOM : data.rooms[view];
   const cylinderNotice = cylinderUnavailable ? "GAS CYLINDER ROOM FEED TEMPORARILY UNAVAILABLE"
     : !cylinder ? "CHECKING GAS CYLINDER ROOM FEED"
     : !cylinder.configured ? "AWAITING GAS CYLINDER ROOM DEVICE" : null;
@@ -864,16 +861,12 @@ export default function Home() {
           <button type="button" onClick={toggleFullscreen}>{presentationMode ? "EXIT" : "FULL SCREEN"}</button>
         </div>
       </header>
-      <div className={`room-views ${view === "split" ? "room-views-split" : ""}`}>
-        {rooms.map(room => (
-          <section className="room-view" key={room.name} aria-label={room.name}>
-            <RoomOverview room={room} clock={clock} />
-            {view === "cylinder" && cylinderNotice ? <p className="room-feed-notice" role="status">{cylinderNotice}</p> : null}
-            <RoomGraphs room={room} outdoor={data.outdoor ?? null} analysisMinutes={data.analysisMinutes || 60}
-              coverage={view === "cylinder" ? cylinder?.coverage : data.coverage} clock={clock} />
-          </section>
-        ))}
-      </div>
+      <section className="room-view" key={room.name} aria-label={room.name}>
+        <RoomOverview room={room} clock={clock} />
+        {view === "cylinder" && cylinderNotice ? <p className="room-feed-notice" role="status">{cylinderNotice}</p> : null}
+        <RoomGraphs room={room} outdoor={data.outdoor ?? null} analysisMinutes={data.analysisMinutes || 60}
+          coverage={view === "cylinder" ? cylinder?.coverage : data.coverage} clock={clock} />
+      </section>
     </main>
   );
 }

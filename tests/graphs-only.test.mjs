@@ -7,9 +7,10 @@ const route = await readFile(new URL("../app/api/airq/route.ts", import.meta.url
 const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
 const layout = await readFile(new URL("../app/layout.tsx", import.meta.url), "utf8");
 
-test("the dashboard defaults to Lab and Office together and supports individual room URLs", () => {
-  assert.match(page, /useState<BoardView>\("split"\)/);
-  assert.match(page, /view === "split" \? \[data\.rooms\.lab, data\.rooms\.office\]/);
+test("the dashboard defaults to Office and supports only individual room URLs", () => {
+  assert.match(page, /useState<BoardView>\("office"\)/);
+  assert.doesNotMatch(page, /id: "split"|LAB \+ OFFICE/);
+  assert.doesNotMatch(css, /room-views-split/);
   for (const id of ["lab", "office", "cylinder"]) assert.match(page, new RegExp(`id: "${id}"`));
   assert.match(page, /className="room-switcher"/);
   assert.match(page, /searchParams\.set\("view", next\)/);
