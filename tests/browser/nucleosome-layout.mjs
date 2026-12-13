@@ -46,7 +46,7 @@ async function geometry(page) {
       return { x: r.x, y: r.y, width: r.width, height: r.height };
     };
     return { header: rect("header"), brand: rect(".brand"), navigation: rect(".workspace-tabs"),
-      tabs: [rect("#tab-nucleosome-c"), rect("#tab-experiment-design")], main: rect("main"),
+      tabs: Array.from(document.querySelectorAll(".workspace-tab"), el => rect("#" + el.id)), main: rect("main"),
       title: rect("h1"), page_width: document.documentElement.scrollWidth, viewport_width: innerWidth,
       viewport_height: innerHeight, outer_scroll_y: scrollY, viewport_scale: visualViewport.scale };
   });
@@ -58,7 +58,10 @@ function sameRect(a, b, label, includeWidth = true) {
 }
 function sameShell(a, b, label) {
   for (const key of ["header", "brand", "navigation", "main"]) sameRect(a[key], b[key], label + " " + key);
-  sameRect(a.title, b.title, label + " title", false);
+  // The compact progress dashboard omits its heading to fit the live data.
+  if (a.title.height && b.title.height) sameRect(a.title, b.title, label + " title", false);
+  assert.equal(a.tabs.length, 5);
+  assert.equal(b.tabs.length, a.tabs.length);
   a.tabs.forEach((tab, index) => sameRect(tab, b.tabs[index], label + " tab " + index));
 }
 const results = [], errors = [];

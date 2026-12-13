@@ -33,12 +33,13 @@ export async function monitorAuthorized(request, env) {
 }
 
 export function loginPage(request, configured = true) {
+  const action = new URL(request.url).pathname === "/endeavors" ? "/api/nucleosome-auth?view=endeavors" : "/api/nucleosome-auth";
   const incorrect = new URL(request.url).searchParams.get("login") === "incorrect";
   const refresh = new URL(request.url).searchParams.get("login") === "refresh";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="same-origin"><title>SPARK BMC-LMU · Monitor access</title><style>
   *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101216;color:#e6e9ee;font:15px ui-monospace,SFMono-Regular,monospace;padding:24px}main{width:min(100%,420px);border:1px solid #343a43;border-radius:12px;padding:32px}h1{font-size:20px;line-height:1.5}p{color:#a8b0bd;line-height:1.6}label{display:block;margin:24px 0 8px}input,button{font:inherit;width:100%;padding:13px;border:1px solid #46505e;border-radius:6px}input{background:#191d24;color:#fff}button{margin-top:16px;background:#86c99a;color:#102018;cursor:pointer}.error{color:#efb38a}small{display:block;color:#a8b0bd;margin-top:20px;line-height:1.6}
   </style></head><body><main><p>SPARK BMC-LMU</p><h1>Nucleosome computation monitor</h1><p>Enter the access password. This browser will remember access for seven days.</p>
-  ${!configured ? '<p class="error">Access configuration is unavailable. Please contact the page owner.</p>' : `${incorrect ? '<p class="error" role="alert">Password not accepted. Please try again.</p>' : refresh ? '<p class="error" role="alert">The login page has been refreshed. Please enter the password again.</p>' : ''}<form action="/api/nucleosome-auth" method="post"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" autofocus><button type="submit">Open monitor</button></form>`}
+  ${!configured ? '<p class="error">Access configuration is unavailable. Please contact the page owner.</p>' : `${incorrect ? '<p class="error" role="alert">Password not accepted. Please try again.</p>' : refresh ? '<p class="error" role="alert">The login page has been refreshed. Please enter the password again.</p>' : ''}<form action="${action}" method="post"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" autofocus><button type="submit">Open monitor</button></form>`}
   <small>Access is remembered on this device and browser. Private browsing or clearing cookies removes it.</small></main></body></html>`;
 }
 
@@ -52,12 +53,14 @@ export async function routeMonitorAuth(request, env) {
     form_referrer_policy: "same-origin" });
   if (!["POST", "DELETE"].includes(request.method)) return reply({ error: "Method not allowed" }, 405, { Allow: "GET, POST, DELETE" });
   const type = request.headers.get("content-type")?.split(";", 1)[0].trim();
+  // Accept a fixed view name, never a redirect URL supplied by the browser.
+  const destination = new URL(request.url).searchParams.get("view") === "endeavors" ? "/endeavors" : "/";
   // Preserve the strict origin check. Old pages sent no-referrer, which makes
   // browser form navigations serialize Origin as null. Refresh those forms
   // onto the corrected same-origin page without granting any session.
   if (request.headers.get("origin") !== new URL(request.url).origin) {
     if (request.method === "POST" && type === "application/x-www-form-urlencoded") {
-      return new Response(null, { status: 303, headers: { ...headers, Location: "/?login=refresh" } });
+      return new Response(null, { status: 303, headers: { ...headers, Location: destination + "?login=refresh" } });
     }
     return reply({ error: "Origin rejected" }, 403);
   }
@@ -86,9 +89,9 @@ export async function routeMonitorAuth(request, env) {
   } catch { return reply({ error: "Invalid request" }, 400); }
   if (!await verifyMonitorPassword(password, config.hash) && !await verifyExtraMonitorPassword(password, env)) {
     return type === "application/json" ? reply({ error: "Password not accepted" }, 401)
-      : new Response(null, { status: 303, headers: { ...headers, Location: "/?login=incorrect" } });
+      : new Response(null, { status: 303, headers: { ...headers, Location: destination + "?login=incorrect" } });
   }
   const cookie = await monitorSession.grant(config.secret);
   return type === "application/json" ? reply({ authorized: true, session_days: 7 }, 200, { "Set-Cookie": cookie })
-    : new Response(null, { status: 303, headers: { ...headers, "Set-Cookie": cookie, Location: "/" } });
+    : new Response(null, { status: 303, headers: { ...headers, "Set-Cookie": cookie, Location: destination } });
 }

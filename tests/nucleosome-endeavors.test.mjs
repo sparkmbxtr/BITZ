@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { WORKSPACE_TABS, WORKSPACE_SHELL_CSS, workspaceNavigation } from "../worker/dashboard-tabs.mjs";
+import { PHONE_LAYOUT_CSS } from "../worker/nucleosome-phone-layout.mjs";
+import { routeNucleosomeProgress } from "../worker/nucleosome-progress.mjs";
+
+const origin = "https://spark.bioengineering.workers.dev";
+const env = { NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update("lab-fixture").digest("hex"),
+  DASHBOARD_SESSION_SECRET: "fixture-only" };
+const call = (path, options) => routeNucleosomeProgress(new Request(origin + path, options), env);
+const login = (view, password = "lab-fixture") => call("/api/nucleosome-auth?view=" + view, {
+  method: "POST", headers: {Origin: origin}, body: new URLSearchParams({password}),
+});
+
+test("ENDEAVORS is a native monitor page with a fixed local login destination", async () => {
+  const anonymous = await call("/endeavors");
+  assert.match(await anonymous.text(), /action="\/api\/nucleosome-auth\?view=endeavors"/);
+  assert.equal((await login("endeavors","wrong")).headers.get("location"), "/endeavors?login=incorrect");
+  assert.equal((await login("https://example.org")).headers.get("location"), "/");
+  const result = await login("endeavors");
+  assert.equal(result.headers.get("location"), "/endeavors");
+  const headers = { Cookie: result.headers.get("set-cookie").split(";")[0] };
+  const page = await (await call("/endeavors", {headers})).text();
+  assert.match(page, /<main id="chromatin-lab"/);
+  assert.match(page, /src="\/spark-lab\/lab.js\?v=/);
+  assert.match(page, /href="\/spark-lab\/lab.css\?v=/);
+  assert.doesNotMatch(page, /<iframe|chatgpt\.site/);
+  assert.equal(await (await call("/endeavors", {method:"HEAD", headers})).text(), "");
+  assert.equal((await call("/endeavors", {method:"POST", headers})).status, 405);
+  assert.equal(await routeNucleosomeProgress(new Request("https://bitz.bioengineering.workers.dev/endeavors"), env), null);
+});
+
+test("each workspace section shares one navigation grid including the compact monitor layout", async () => {
+  const cookie = (await login("endeavors")).headers.get("set-cookie").split(";")[0];
+  assert.doesNotMatch(PHONE_LAYOUT_CSS, /\.workspace-tab|\.header-inner|--workspace-gutter/);
+  const links = WORKSPACE_TABS.map(t => t.href);
+  assert.deepEqual(links, ["/nucleosome","/experiment-design","/pilot-explorer","/unwrap-pilot","/endeavors"]);
+  for (const { id, href } of WORKSPACE_TABS) {
+    const response = await call(href, {headers:{Cookie:cookie}});
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    assert.equal(response.headers.get("set-cookie"), null);
+    const page = await response.text();
+    assert.ok(page.includes(WORKSPACE_SHELL_CSS));
+    assert.ok(page.includes(workspaceNavigation(id)));
+    assert.match(page, /id="tab-endeavors" href="\/endeavors"[^>]*>ENDEAVORS<\/a>/);
+    assert.ok(page.includes('id="tab-' + id + '" href="' + href + '" aria-current="page"'));
+  }
+});

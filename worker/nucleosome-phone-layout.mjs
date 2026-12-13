@@ -1,14 +1,9 @@
 // A single phone viewport: spend space on the bars and readable status text.
 export const PHONE_LAYOUT_CSS = String.raw`
 @media(max-width:1100px),(max-height:780px){
- body[data-workspace="nucleosome-c"]{--phone-font:clamp(12px,2dvh,17px);--workspace-gutter:8px;--workspace-pad:6px;--workspace-gap:5px;font-size:var(--phone-font);line-height:1.2}
+ body[data-workspace="nucleosome-c"]{--phone-font:clamp(12px,2dvh,17px);font-size:var(--phone-font);line-height:1.2}
  body[data-workspace="nucleosome-c"]>main{grid-template-rows:minmax(0,1fr);overflow:hidden;gap:0}
  body[data-workspace="nucleosome-c"] .title-row{display:none!important}
- body[data-workspace="nucleosome-c"] .header-inner{height:34px;padding:0 8px;gap:6px}
- body[data-workspace="nucleosome-c"] .brand{font-size:15px}
- body[data-workspace="nucleosome-c"] .header-time{font-size:12px}
- body[data-workspace="nucleosome-c"] .workspace-tabs{padding:0 8px;gap:3px;grid-template-columns:repeat(4,minmax(0,1fr))}
- body[data-workspace="nucleosome-c"] .workspace-tab{font-size:12px;min-height:34px;padding:3px 2px;line-height:1.15;white-space:normal;justify-content:center;text-align:center;letter-spacing:0}
  body[data-workspace="nucleosome-c"] #content{height:100%;min-height:0;overflow:hidden;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(96px,1fr) auto auto;gap:5px}
  #content .progress-pane{display:grid;grid-template-rows:max-content max-content;min-height:0;gap:5px}
  #content .grid,#content[data-density] .grid{height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:max-content max-content;gap:5px}
@@ -121,8 +116,6 @@ export const PHONE_LAYOUT_CSS = String.raw`
  #content .stage-detail,#content[data-density] .stage-detail{font-size:12px;line-height:1.15}
 }
 @media(max-height:500px) and (min-width:701px){
- body[data-workspace="nucleosome-c"] .header-inner{height:26px}
- body[data-workspace="nucleosome-c"] .workspace-tab{min-height:28px}
  body[data-workspace="nucleosome-c"] #content{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;gap:5px}
  #content .progress-pane{grid-column:1;grid-row:1/-1;align-content:start}
  #content .completed-runs,#content[data-density] .completed-runs{height:118px}

@@ -4,32 +4,77 @@ export const WORKSPACE_TABS = Object.freeze([
   Object.freeze({ id: "experiment-design", label: "Experiment Design", href: "/experiment-design" }),
   Object.freeze({ id: "pilot-explorer", label: "Pilot Explorer", href: "/pilot-explorer" }),
   Object.freeze({ id: "unwrap-pilot", label: "Unwrap Pilot", href: "/unwrap-pilot" }),
+  Object.freeze({ id: "endeavors", label: "ENDEAVORS", href: "/endeavors" }),
 ]);
 
-// Both sections use the same viewport, header, tab metrics and content frame.
+// All sections use the same viewport, header, tab metrics and content frame.
 // Long documents scroll inside that frame so a scrollbar or active label cannot
 // move the navigation when a reader changes sections.
 export const WORKSPACE_SHELL_CSS = String.raw`
-html{height:100%;overflow:hidden}
-body[data-workspace]{--workspace-gutter:clamp(14px,2.8vw,56px);--workspace-pad:clamp(10px,1.8vh,30px);--workspace-gap:clamp(8px,1.3vh,20px);height:100dvh;min-height:0;margin:0;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
-body[data-workspace]>header{position:relative;top:auto;z-index:3;min-width:0;border-bottom-width:1px;border-bottom-style:solid}
-body[data-workspace] .header-inner{width:100%;max-width:2000px;height:clamp(36px,5vh,60px);margin:0 auto;padding:0 var(--workspace-gutter);display:flex;justify-content:space-between;align-items:center;gap:16px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;line-height:1.5}
-body[data-workspace] .brand{flex-shrink:0;font-size:17px;font-weight:650;letter-spacing:.045em}
-body[data-workspace] .header-note,body[data-workspace] .header-time{min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:400;line-height:1.5;text-align:right;font-variant-numeric:tabular-nums}
-body[data-workspace] .workspace-tabs{width:100%;max-width:2000px;min-width:0;margin:0 auto;padding:0 var(--workspace-gutter);display:grid;grid-template-columns:repeat(4,max-content);align-items:stretch;gap:6px}
-body[data-workspace] .workspace-tab{flex:0 0 auto;display:inline-flex;align-items:center;min-height:40px;padding:7px 17px;border:1px solid;border-bottom:0;border-radius:9px 9px 0 0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;font-size:14px;font-weight:600;line-height:1.5;letter-spacing:.025em;text-decoration:none;white-space:nowrap}
+html{height:100%;overflow:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body[data-workspace]{
+ --workspace-gutter:clamp(14px,2.8vw,56px);--workspace-pad:clamp(10px,1.8vh,30px);--workspace-gap:clamp(8px,1.3vh,20px);
+ --header-height:clamp(36px,5vh,60px);--tab-height:40px;
+ height:100dvh;min-height:0;margin:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);overflow:hidden
+}
+body[data-workspace]>header{
+ position:relative;top:auto;z-index:3;min-width:0;margin:0;padding:0;
+ background:#100e18;color:#f1e9f4;border:0;border-bottom:1px solid #463c51;
+ font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
+ font-synthesis:none;font-feature-settings:normal;letter-spacing:normal;text-align:left
+}
+body[data-workspace]>header,body[data-workspace]>header *{box-sizing:border-box}
+body[data-workspace] .header-inner,body[data-workspace] .workspace-tabs{
+ width:100%;max-width:2000px;min-width:0;margin:0 auto;padding:0 var(--workspace-gutter);font:inherit
+}
+body[data-workspace] .header-inner{height:var(--header-height);display:flex;justify-content:space-between;align-items:center;gap:12px}
+body[data-workspace] .brand{flex:none;font-size:17px;font-weight:650;letter-spacing:.045em;white-space:nowrap}
+body[data-workspace] .header-note,body[data-workspace] .header-time{
+ min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c4b8ce;
+ font-size:14px;font-weight:400;line-height:1.5;text-align:right;font-variant-numeric:tabular-nums
+}
+body[data-workspace] .workspace-tabs{display:grid;grid-template-columns:repeat(${WORKSPACE_TABS.length},max-content);gap:6px;align-items:stretch}
+body[data-workspace] .workspace-tab{
+ display:flex;align-items:center;justify-content:center;min-width:0;min-height:var(--tab-height);margin:0;padding:5px 17px;
+ border:1px solid;border-bottom:0;border-radius:9px 9px 0 0;
+ font:600 14px/1.3 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
+ letter-spacing:.025em;text-decoration:none;text-align:center;white-space:nowrap
+}
 body[data-workspace] #tab-nucleosome-c{background:#432039;color:#efd9e9;border-color:#6a3855}
 body[data-workspace] #tab-experiment-design{background:#f3d780;color:#4b1b31;border-color:#b59656}
 body[data-workspace] #tab-pilot-explorer,body[data-workspace] #tab-unwrap-pilot{background:#0a1119;color:#d4e0ed;border-color:#354452}
+body[data-workspace] #tab-endeavors{background:#302956;color:#e5e0ff;border-color:#7065a6}
+body[data-workspace] .workspace-tab:hover{filter:brightness(1.13)}
+body[data-workspace] .workspace-tab:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
 body[data-workspace] .workspace-tab[aria-current="page"]{box-shadow:inset 0 3px currentColor}
 body[data-workspace]>main{width:100%;max-width:2000px;height:100%;min-width:0;min-height:0;margin:0 auto;padding:var(--workspace-pad) var(--workspace-gutter);display:grid;grid-template-rows:auto minmax(0,1fr);gap:var(--workspace-gap);overflow:hidden}
 body[data-workspace] .title-row{display:flex;min-height:34px;min-width:0;margin:0;align-items:center;justify-content:space-between;gap:12px}
 body[data-workspace] .title-row h1{margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;font-size:clamp(16px,1.6vw,26px);font-weight:550;line-height:1.25;letter-spacing:-.04em;white-space:nowrap}
-@media(max-width:700px){body[data-workspace]{--workspace-gutter:12px;--workspace-pad:10px;--workspace-gap:8px}body[data-workspace] .header-inner{height:32px}body[data-workspace] .brand{font-size:14px}body[data-workspace] .header-note,body[data-workspace] .header-time{font-size:12px}body[data-workspace] .workspace-tab{min-height:29px;padding:4px 12px;font-size:10px}body[data-workspace] .title-row{min-height:30px}body[data-workspace] .title-row h1{font-size:14px}}
-@media(max-height:650px) and (min-width:701px){body[data-workspace]{--workspace-pad:8px;--workspace-gap:7px}body[data-workspace] .header-inner{height:32px}}
-@media(max-height:600px) and (max-width:700px){body[data-workspace]{--workspace-gutter:10px;--workspace-pad:7px;--workspace-gap:4px}body[data-workspace] .header-inner{height:24px}body[data-workspace] .workspace-tab{min-height:26px;padding:3px 10px;font-size:9px}}
-@media(max-height:450px){body[data-workspace]{--workspace-gutter:12px;--workspace-pad:6px;--workspace-gap:5px}body[data-workspace] .header-inner{height:24px}body[data-workspace] .workspace-tab{min-height:25px;padding:3px 12px;font-size:10px}body[data-workspace] .title-row{min-height:24px}}
-@media(max-width:700px){body[data-workspace] .workspace-tabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}body[data-workspace] .workspace-tab{justify-content:center;min-width:0;min-height:44px;padding:6px 3px;white-space:normal;text-align:center;font-size:12px;line-height:1.35}}
+@media(max-width:1100px),(max-height:780px){
+ body[data-workspace]{--workspace-gutter:8px;--workspace-pad:6px;--workspace-gap:5px;--header-height:34px;--tab-height:34px}
+ body[data-workspace] .header-inner{gap:6px}
+ body[data-workspace] .brand{font-size:15px}
+ body[data-workspace] .header-time,body[data-workspace] .header-note{font-size:12px}
+ body[data-workspace] .workspace-tab{padding:3px 12px}
+}
+@media(max-width:910px){
+ body[data-workspace] .workspace-tabs{grid-template-columns:repeat(${WORKSPACE_TABS.length},minmax(0,1fr));gap:3px}
+ body[data-workspace] .workspace-tab{padding:3px 2px;letter-spacing:0;font-size:12px;line-height:1.15;white-space:normal}
+}
+@media(max-width:700px){
+ body[data-workspace] .brand{font-size:14px}
+ body[data-workspace] .title-row{min-height:30px}
+ body[data-workspace] .title-row h1{font-size:14px}
+}
+@media(max-width:500px){
+ body[data-workspace] .workspace-tabs{padding:0 5px;gap:2px;grid-template-columns:11fr 10fr 8fr 7fr 10fr}
+ body[data-workspace] .workspace-tab{padding:3px 1px;font:600 clamp(10px,2.94vw,12px)/1.15 system-ui,sans-serif;overflow-wrap:anywhere}
+}
+@media(max-height:500px) and (min-width:701px){
+ body[data-workspace]{--header-height:28px;--tab-height:28px}
+ body[data-workspace] .title-row{min-height:24px}
+ body[data-workspace] .fullscreen-toggle{min-height:26px;padding-block:2px}
+}
 @media print{html,body[data-workspace]{height:auto;overflow:visible;display:block}body[data-workspace]>main{height:auto;display:block;overflow:visible}body[data-workspace]>header{display:none}}
 `;
 
