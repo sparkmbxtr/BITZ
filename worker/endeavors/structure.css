@@ -1,0 +1,78 @@
+.structure-panel {
+  background: #141625;
+  color: #f5f3ff;
+  border: 1px solid #32354a;
+  border-radius: 14px;
+  min-width: 0;
+  overflow: hidden;
+  align-self: start;
+  container-type: inline-size;
+}
+.structure-panel .structure-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px 16px;
+  padding: 14px 18px;
+}
+.structure-panel .structure-head h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
+.structure-panel a { color: #c1b6ff; font-size: 13px; text-underline-offset: 3px; }
+.structure-panel a:hover { color: #fff; }
+.structure-stage {
+  position: relative;
+  height: clamp(256px, 34vh, 360px);
+  border-block: 1px solid #303347;
+  background: radial-gradient(ellipse at 50% 45%, #222b46, #101320 70%, #0c0e18);
+}
+.structure-stage canvas {
+  width: 100%; height: 100%; display: block;
+  cursor: grab; touch-action: none; user-select: none; outline-offset: -3px;
+}
+.structure-stage canvas:active { cursor: grabbing; }
+.structure-stage canvas:focus-visible { outline: 2px solid #b4a1ff; }
+.structure-caption, .structure-tools {
+  position: absolute;
+  color: #c6c8df;
+  font: 12px/1.35 ui-monospace, monospace;
+  background: #101320dc;
+  border-radius: 7px;
+}
+.structure-caption { pointer-events: none; top: 10px; left: 10px; padding: 4px 7px; }
+.structure-tools { display: flex; right: 10px; bottom: 10px; align-items: center; gap: 3px; }
+.structure-tools output { text-align: center; min-width: 39px; color: #d7d9ec; }
+.structure-panel :is(.structure-tools, .structure-options) button {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: inherit; font-size: 13px; line-height: 1.2; font-weight: 500;
+  min-width: 32px; min-height: 31px; padding: 5px 9px;
+  border-radius: 6px; border: 1px solid #41445b;
+  color: #dde0f2; background: #191c2d; cursor: pointer;
+}
+.structure-panel .structure-tools button:not(:last-child) { font-size: 17px; }
+.structure-panel button:disabled { opacity: .48; cursor: default; }
+.structure-panel button:enabled:hover { background: #272a43; border-color: #9c9fb8; }
+.structure-panel button:focus-visible { outline: 2px solid #59dfc7; outline-offset: 1px; }
+.structure-info { padding: 13px 17px 15px; }
+.structure-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.structure-options button span { background: var(--part); width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.structure-panel .structure-options button[aria-pressed=true] {
+  border-color: var(--part, #b4a1ff);
+  color: var(--part, #e1d9ff);
+  background: #2a2941;
+}
+.structure-panel .structure-info p { margin: 9px 0 0; font-size: 13px; line-height: 1.5; color: #b4b6cf; }
+.structure-panel .structure-info .structure-detail { color: #ecebfb; }
+@container (max-width: 520px) {
+  .structure-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 314px;
+    padding: 6px 10px 10px;
+  }
+  .structure-stage canvas { min-height: 0; }
+  .structure-caption { position: static; grid-row: 1; justify-self: start; }
+  .structure-tools { position: static; justify-self: center; }
+  .structure-panel .structure-head, .structure-panel .structure-info { padding: 12px; }
+  .structure-panel :is(.structure-tools, .structure-options) button { min-height: 35px; min-width: 35px; }
+}

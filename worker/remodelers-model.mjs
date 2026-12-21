@@ -114,7 +114,7 @@ export function dyadModel(data) {
     }
     return {scope,hits};
   }
-  function rankHits(hits,criterion) {
+  function rankHits(hits,criterion,distinct=false) {
     const order=new Map(Object.keys(lengths).map((k,i)=>[k,i]));
     // Coverage is primary. A gap of zero is a measured value. Missing comparisons stay missing.
     function quality(a,b){
@@ -127,6 +127,18 @@ export function dyadModel(data) {
       return a.span-b.span;
     }
     hits.sort((a,b)=>quality(a,b)||order.get(a.c)-order.get(b.c)||a.p-b.p||a.start-b.start);
+    // A dense cluster may yield several maximal windows, even with the same median.
+    // Keep the best-ranked interval first. Never merge by transitive proximity.
+    if(distinct){
+      const covered=new Map();
+      hits=hits.filter(h=>{
+        if(!covered.has(h.c))covered.set(h.c,new Set());
+        const taken=covered.get(h.c);
+        for(let d=h.start;d<=h.end;d++)if(taken.has(d))return false;
+        for(let d=h.start;d<=h.end;d++)taken.add(d);
+        return true;
+      });
+    }
     let r=0;
     hits.forEach((v,i)=>{
       if(!i||quality(hits[i-1],v))r=i+1;
@@ -134,7 +146,15 @@ export function dyadModel(data) {
     });
     return hits;
   }
-  return {catalog,lower,nearest,pair,bounds,scan,rankHits};
+  function leaders(span,distinct=true){
+    return [...new Set(catalog.map(t=>t.name))].map(enzyme=>{
+      const rows=catalog.filter(t=>t.name===enzyme);
+      const ranked=rankHits(scan(rows,"","overlap",span).hits,"span",distinct);
+      const best=ranked.filter(h=>h.rank===1);
+      return {enzyme,rows,best};
+    });
+  }
+  return {catalog,lower,nearest,pair,bounds,scan,rankHits,leaders};
 }
 
 // Decode the pinned UCSC sacCer3.2bit file. Its index contains 17 chromosomes with no N blocks.

@@ -1,16 +1,11 @@
 # Chromatin Machine Lab
 
-The SPARK workspace serves this interactive INO80 simulator at `/endeavors`.
-The ten modules are exploratory models. All parameter changes, animation
-and condition comparisons run locally in the browser.
+The protected ENDEAVORS tab compares population dyad calls and supports planning a single-nucleosome magnetic tweezers pilot. Open the selected atlas locus in Remodelers for the genome-wide rankings.
 
-- `lab.tsx` contains the hypotheses, equations, controls and canvas renderer.
-- `structure6fml.ts` holds the downsampled structural trace from [PDB 6FML](https://www.rcsb.org/structure/6FML), described by [Eustermann et al. (2018)](https://doi.org/10.1038/s41586-018-0029-y).
-- `lab.css` styles the simulator within the workspace content area.
-- `client.tsx` mounts the simulator in the page served by [the Worker](../endeavors.mjs).
-- [Shared navigation](../dashboard-tabs.mjs) sets header and tab dimensions for every section.
+- The client reads the same authenticated atlas and sacCer3 reference as Remodelers. Never embed track data or candidate sequences in static assets.
+- The shared dyad model selects the nearest active call to the centre, then the assigned mock nearest to that call. A mock gap measures endpoint separation. The Ct screen computes the full span independently.
+- The DNA view uses forward-strand, one-based reference coordinates. Its inferred cores and motif scan need verification against the actual template.
+- Structure.tsx displays a rigid trace from [PDB 6FML](https://www.rcsb.org/structure/6FML), described by [Eustermann et al. (2018)](https://doi.org/10.1038/s41586-018-0029-y). The magnetic tweezers scenarios are hypothetical.
+- Pilot notes are per locus in browser memory until reload. Export records to retain them. The lab never sends these notes to a server.
 
-Run `npm ci` at the repository root and `npm run build:spark` for the
-complete Worker build. `npm run build:endeavors` rebuilds the lab assets alone.
-The standard Git deployment includes the generated client files. Only the
-source is tracked.
+Run `npm run build:endeavors` for the assets or `npm run build:spark` for the complete Worker and dashboard tests. Track source only.

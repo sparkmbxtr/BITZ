@@ -49,3 +49,25 @@ test("each workspace section shares one navigation grid including the compact mo
     assert.ok(page.includes('id="tab-' + id + '" href="' + href + '" aria-current="page"'));
   }
 });
+
+import { describe as describeLocus, screen, sites, overlap } from "../worker/endeavors/analysis.ts";
+
+test("Ct recurrence uses the full span, keeps missing controls unresolved and separates the reference",()=>{
+  const locus={id:"test",c:"I",p:101,span:5};
+  const rows=[99,100,102,104,101,106].map((d,i)=>({set:"Ct",d,pairing:i<4?"matched":"unpaired",delta:i<4?-(i+6):null}));
+  const point=describeLocus(locus,rows);
+  assert.equal(point.span4,5);assert.equal(point.span6,7);
+  assert.equal(point.minGap,6);assert.equal(point.near,0);
+  const other=describeLocus({...locus,span:null},rows);
+  assert.deepEqual(screen([point,other],5,false),[point]);
+  assert.deepEqual(screen([point,other],5,true),[]);
+  rows[0].delta=null;assert.equal(describeLocus(locus,rows).minGap,null);
+  rows[0].delta=0;assert.equal(describeLocus(locus,rows).near,1);
+});
+
+test("a dyad outside a feature can have a core inside it and motif starts are one-based",()=>{
+  const g=[[130,200,"+","A","A"]];
+  assert.equal(overlap(g,100,0).length,0);
+  assert.equal(overlap(g,100,73).length,1);
+  assert.deepEqual(sites("AGAATTCGAATTC").find(t=>t.enzyme==="EcoRI").starts,[2,8]);
+});

@@ -30,7 +30,7 @@ ${workspaceNavigation("remodelers")}</header>
 <div class="quick"><button id="first">First locus</button><button id="second">Second locus</button><button id="ref">C3</button></div>
 </div>
 <p id="error" role="alert" hidden></p>
-<div class="where"><strong id="where"></strong><span id="extents"></span></div>
+<div class="where"><strong id="where" title="Viewing centre. Use Top by remodeler for independent ranks."></strong><span id="extents"></span></div>
 <div id="overview" aria-label="Chromosome navigator" role="slider" tabindex="0" aria-valuemin="1"></div>
 <div id="matchTools">
 <div class="matchHead">
@@ -38,14 +38,19 @@ ${workspaceNavigation("remodelers")}</header>
 <label>Match<select id="matchMode"><option value="overlap">Overlap (2+)</option><option value="all">All conditions</option><option value="each">Each remodeler</option><option value="any">Any condition</option><option value="ct" hidden>Ct screen</option></select></label>
 <label>Max span<select id="matchSpan"><option value="0">0 bp</option><option value="2">2 bp</option><option value="3">3 bp</option><option value="5" selected>5 bp</option><option value="10">10 bp</option></select></label>
 <label>Rank by<select id="rankBy"><option value="span">Dyad agreement</option><option value="far">Far from mock</option><option value="near">Close to mock</option></select></label>
-<div class="matchButtons"><button id="hitPrev" aria-label="Previous match in rank order" title="Previous in rank order">‹</button><button id="bestMatch" title="Jump to the best-ranked match on this chromosome">Best on chr</button><button id="hitNext" aria-label="Next match in rank order" title="Next in rank order">›</button>
+<div class="matchButtons"><button id="soloRanks" aria-expanded="false" aria-controls="soloBox">Top by remodeler</button><button id="hitPrev" aria-label="Previous match in rank order" title="Previous in rank order">‹</button><button id="bestMatch" title="Jump to the best-ranked match on this chromosome">Best on chr</button><button id="hitNext" aria-label="Next match in rank order" title="Next in rank order">›</button>
 <button id="toggleRank" aria-expanded="false" aria-controls="rankBox">Ranked list ▾</button></div>
 </div>
 <div class="hitFoot"><span id="hitKey"><i class="tier1"></i>Top 10% <i class="tier2"></i>To 50% <i class="tier3"></i>Lower half</span><span id="hitNow"></span></div>
+<div class="topStatus"><span id="rankStatus" aria-live="polite"></span><button class="hitLink" id="genomeBest" hidden></button></div><div id="soloBox" hidden>
+<div class="ranktop"><b>Independent genome-wide ranks</b><button id="closeSolo">Close</button></div>
+<p id="soloRule"></p>
+<div class="tableWrap"><table class="hitTable"><thead><tr><th>Remodeler</th><th>First at rank 1</th><th>Conditions</th><th>Span</th><th>Tied at #1</th></tr></thead><tbody id="soloRows"></tbody></table></div>
+</div>
 <div id="rankBox" hidden>
-<div class="ranktop"><b>Ranked positions</b><select id="hitScope" aria-label="Ranked list scope"><option value="chr">This chromosome</option><option value="all">All chromosomes</option></select><button id="mapCsv">Export matches</button><button id="hideRank" aria-label="Close ranked list">Close</button></div>
+<div class="ranktop"><b>Ranked positions</b><label>Windows<select id="distinct"><option value="yes">Non-overlapping</option><option value="no">All windows</option></select></label><select id="hitScope" aria-label="Ranked list scope"><option value="chr">This chromosome</option><option value="all">All chromosomes</option></select><button id="mapCsv">Export matches</button><button id="hideRank" aria-label="Close ranked list">Close</button></div>
 <div id="rankRule"></div>
-<div class="tableWrap"><table class="hitTable"><thead><tr><th>Rank</th><th>Locus · position</th><th>Conditions</th><th>Span</th><th title="Minimum to maximum absolute mock gap for participating paired tracks">|Δ mock|</th><th title="Rows with an eligible gap divided by all supporting rows">Gaps scored</th></tr></thead><tbody id="rankRows"></tbody></table></div>
+<div class="tableWrap"><table class="hitTable"><thead><tr><th>Rank</th><th>Locus · position</th><th>Contributing enzymes</th><th>Conditions</th><th>Span</th><th title="Minimum to maximum absolute mock gap for participating paired tracks">|Δ mock|</th><th title="Rows with an eligible gap divided by all supporting rows">Gaps scored</th></tr></thead><tbody id="rankRows"></tbody></table></div>
 <div class="pages"><button id="pageBack">‹ Previous</button><span id="pageLabel"></span><button id="pageNext">Next ›</button></div>
 </div></div>
 <div class="row filters">
@@ -54,7 +59,7 @@ ${workspaceNavigation("remodelers")}</header>
 <label>Comparison<select id="filter"><option value="">All rows</option><option value="matched">4 h filename match</option><option value="shared">Shared · provisional</option><option value="unpaired">Unpaired · no assignment</option><option value="near">Gap ≤5 bp</option><option value="far">Gap &gt;5 bp</option></select></label>
 <button id="reset">Reset</button><span id="counts" aria-live="polite"></span>
 </div>
-<div class="chooser"><div class="chips" id="enzymes" role="group" aria-label="Select one or more remodelers"></div>
+<div class="chooser"><label>Selection<select id="enzymeMode"><option value="many">Combine · hold position</option><option value="single">Solo · go to top hit</option></select></label><div class="chips" id="enzymes" role="group" aria-label="Select one or more remodelers"></div>
 <button id="choose" aria-expanded="false" aria-controls="pairs">Conditions ▾</button></div>
 <div id="pairs" hidden><div class="row"><b>Conditions for selected remodelers</b>
 <button data-check="all">Select all</button><button data-check="none">Clear</button><button data-check="3h">3 h only</button><button data-check="U">U only</button><button data-check="low">Ct low</button><button data-check="high">Ct high</button><button id="close">Done</button></div>
@@ -96,12 +101,12 @@ ${workspaceNavigation("remodelers")}</header>
 <label class="grow">Jump to a result<select id="targets"></select></label><b id="total"></b><button id="screenCSV">Screen CSV</button><button id="mapCt">Map these Ct results</button></div>
 </details>
 <details><summary>How to read the comparison</summary>
-<div class="guide"><p><b>Matching locations.</b> The strip uses all selected calls on each chromosome, including loci outside the atlas. A group extends only as far as the maximum span allows, measured from the first to the last dyad. Overlapping groups are possible. The marker uses the lower middle coordinate. If marks coincide at screen resolution, the highest rank appears on top. Open Ranked list to inspect them individually.</p>
+<div class="guide"><p><b>Matching locations.</b> The strip uses all selected calls on each chromosome, including loci outside the atlas. A group extends only as far as the maximum span allows, measured from the first to the last dyad. By default, the highest-ranked window is kept first and weaker overlapping windows are skipped. Select All windows in Ranked list to inspect those alternatives. The marker uses the lower middle coordinate. If marks coincide at screen resolution, the highest rank appears on top. Open Ranked list to inspect them individually.</p>
 <p><b>Evidence.</b> Agreement ranks use genomic dyads across the selected conditions. A shared control is a provisional reference for several tracks. It enters mock-based ranking only when explicitly selected. Unpaired tracks never contribute a mock gap. A large gap may reflect a missing call. Colour shows rank within the selection. It cannot establish statistical confidence or nucleosome movement.</p>
 <p><b>Coordinates.</b> Positions are 1-based on sacCer3. The vertical line marks the selected base. A pale band spans ±73 bp around the viewing centre and dashed boundaries mark the 1,500 bp insert when visible. Blue bars show SGD genes. The reference does not confirm the clone sequence.</p>
 <p><b>Each row has its own reference.</b> Select the remodeler call closest to the chosen base on that chromosome. Find the nearest call in its assigned mock relative to that remodeler dyad. Ties use the lower coordinate. A negative Δ places mock to the left. Arrows mark off-screen calls. Large gaps do not establish movement of the same nucleosome.</p>
 <p><b>Controls.</b> CtINO80ΔN 4 h pairs match filename labels for assembly degree and nM. Human (hs) and yeast (sc) describe histone labels. Both use yeast DNA coordinates. The scz track is grouped with its yeast histone folder and flagged separately. Both shows the full set. In a single histone view, choose CtINO80ΔN to compare its separate series alongside selected remodelers. The 4 h filenames contain dm_sc. The 8 h filenames omit the histone field. Other lowad tracks use the shared sc or hs control provisionally. U indicates no time suffix. Shared controls do not establish identical incubation times or independent replicates. The two 8 h samples and RSC scz lack an assigned control. No mock track has a mitochondrial call, so chrM has no paired gaps.</p>
-<p><b>Reading the plot.</b> Choose a remodeler, then add or remove others with their buttons. All restores the group for the selected histones. Use the chromosome strip, click a position in a track or search by gene, candidate ID or coordinate. Click the row label for filenames and the inferred 147 bp core. At wide zoom, overlapping ticks merge. A 5 bp gap is an exploratory cutoff. Missing high-confidence calls cannot rule out weaker signal.</p></div>
+<p><b>Reading the plot.</b> Use Combine to add or remove remodelers while retaining the viewing centre. With Solo, selecting one enzyme takes you to its first genome-wide hit under the active filters. Top by remodeler shows seven separate searches with the same span limit, across all histone and time labels. All restores the group for the selected histones. Use the chromosome strip, click a position in a track or search by gene, candidate ID or coordinate. Click the row label for filenames and the inferred 147 bp core. At wide zoom, overlapping ticks merge. A 5 bp gap is an exploratory cutoff. Missing high-confidence calls cannot rule out weaker signal.</p></div>
 </details>
 <details><summary>Track inventory and source files</summary><div class="row"><button id="allCalls">All calls · CSV</button><button id="someCalls">Visible track calls · CSV</button><small>BED exports contain the three coordinate fields.</small></div><div id="inventory"></div></details>
 <footer id="source"></footer>

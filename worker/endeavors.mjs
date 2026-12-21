@@ -1,4 +1,4 @@
-import { workspaceNavigation, WORKSPACE_SHELL_CSS } from "./dashboard-tabs.mjs";
+import { playspaceHeader, workspaceNavigation, WORKSPACE_SHELL_CSS } from "./dashboard-tabs.mjs";
 import { DASHBOARD_BUILD_VERSION } from "../lib/dashboard-version.ts";
 
 export const ENDEAVORS_HTML = `<!doctype html>
@@ -13,7 +13,7 @@ export const ENDEAVORS_HTML = `<!doctype html>
 <script type="module" src="/spark-lab/lab.js?v=${DASHBOARD_BUILD_VERSION}"></script>
 </head>
 <body data-workspace="endeavors">
-<header><div class="header-inner"><div class="brand">SPARK BMC-LMU</div><span class="header-note">Interactive models</span></div>
+<header>${playspaceHeader()}
 ${workspaceNavigation("endeavors")}</header>
 <main id="chromatin-lab" aria-labelledby="tab-endeavors">
 <noscript>Enable JavaScript to run Chromatin Machine Lab.</noscript>

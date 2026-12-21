@@ -152,3 +152,33 @@ test("shared controls require opt-in and unassigned or missing calls never count
   assert.equal(scan(catalog,"far","all",0).hits.length,0);
 });
 
+
+test("individual leaders use only that enzyme's tracks and preserve genome-wide ties",()=>{
+  const tracks=fixtureTracks();
+  const {catalog,leaders,rankHits,scan}=dyadModel({tracks,lengths:{I:2000}});
+  const names=[...new Set(catalog.map(t=>t.name))];
+  for (const t of catalog) {
+    const centre=140+names.indexOf(t.name)*150;
+    tracks[t.i].coords.I=[centre,centre+50];
+  }
+  const singles=leaders(5);
+  assert.equal(singles.length,names.length);
+  for (const [i,{rows,best}] of singles.entries()) {
+    assert.deepEqual(best.map(h=>h.p),[140+i*150,190+i*150]);
+    assert.ok(best.every(h=>h.n===rows.length&&h.rank===1));
+    assert.ok(rows.every(t=>t.name===names[i]));
+  }
+  assert.equal(scan(catalog,"","each",5).hits.length,0);
+  const a=rankHits(scan(catalog,"","overlap",5).hits,"span",true);
+  assert.equal(a[0].n,6);
+  assert.equal(a[2].n,4);
+});
+
+test("non-overlap keeps the strongest interval, allows adjacent windows and never hides raw results",()=>{
+  const {rankHits}=dyadModel({tracks:fixtureTracks(),lengths:{I:300,II:300}});
+  const entry=(start,n,c="I")=>({c,start,end:start+5,p:start+2,span:5,n,paired:0});
+  const list=[entry(24,7),entry(20,8),entry(21,9),entry(27,8),entry(21,9,"II")];
+  const reduced=rankHits(list.slice(),"span",true);
+  assert.deepEqual(reduced.map(h=>[h.c,h.start,h.rank,h.index]),[["I",21,1,0],["II",21,1,1],["I",27,3,2]]);
+  assert.equal(rankHits(list.slice(),"span",false).length,5);
+});

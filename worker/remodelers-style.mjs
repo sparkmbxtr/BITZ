@@ -135,7 +135,7 @@ footer{margin-top:8px}
 @media(max-width:1100px){
  .tools,.below{padding:10px 12px}.line{padding:0 12px}.group,.legend{padding-inline:12px}
  .chart{--cols:182px minmax(0,1fr) 91px 91px 66px}.track small{font-size:11px}
- .tools .row{gap:7px 10px}.quick{display:none}.line>span:not(:first-child){font-size:12px}
+ .tools .row{gap:7px 10px}.quick button{min-height:26px;padding:3px 8px;font-size:12px}.line>span:not(:first-child){font-size:12px}
  .where strong{font-size:17px}
 }
 @media(max-width:800px){
@@ -239,6 +239,16 @@ footer{margin-top:8px}
 .evidenceRow{gap:3px 6px}.evidenceRow label{white-space:normal;flex-wrap:wrap}
 #evidenceHelp{margin-left:0}.tableWrap th,.tableWrap td{font-size:11px}
 }
+.topStatus{display:flex;align-items:baseline;gap:3px 14px;flex-wrap:wrap}
+#matchTools #genomeBest{max-width:100%;overflow-wrap:anywhere;white-space:normal;color:var(--violet)}
+#soloBox{background:white;border:1px solid #c9d6e3;border-top:3px solid #176a63;border-radius:7px;padding:10px 12px;margin-top:8px}
+#soloRule,#rankStatus,.bounds{display:block;color:#465c6a;font:12px/1.45 system-ui;margin:5px 0 0}
+#soloRule{margin-bottom:7px}#rankStatus{overflow-wrap:anywhere}
+#matchTools #soloRanks{color:#09594e;background:#e1f4ef;border-color:#76b9ad;font-weight:650}
+#matchTools td.members{white-space:normal;text-align:left;min-width:120px;max-width:250px}
+#matchTools .bounds{font:11px ui-monospace,monospace;margin-top:3px}
+#soloRows .hitLink{text-align:left}.chooser>label{flex-direction:row;align-items:center}
+#enzymeMode{font-size:12px}#rankBox label{display:flex;flex-direction:row;align-items:center}
 @media print{.matchButtons,.pages,.ranktop button,#evidenceHelp{display:none!important}.tableWrap{overflow:visible}.matchHead{display:flex}}
 
 
