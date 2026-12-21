@@ -1,3 +1,4 @@
+import {testRegistry} from "../monitor-registry-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -12,7 +13,7 @@ const executablePath = process.env.CHROMIUM_PATH || ["/usr/bin/chromium", "/usr/
 const fixture = "LAYOUT-ONLY-BROWSER-FIXTURE";
 const state = structuredClone(INITIAL_SNAPSHOT);
 state.information_updated_at = new Date().toISOString();
-const env = { NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update(fixture).digest("hex"),
+const env = { MONITOR_LOGINS:testRegistry(), NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update(fixture).digest("hex"),
   DASHBOARD_SESSION_SECRET: "only-a-layout-fixture-key",
   CONTEXT_LOG: { getByName: () => ({ readNucleosomeProgress: async () => JSON.stringify(state) }) } };
 let base;

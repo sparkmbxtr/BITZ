@@ -1,3 +1,4 @@
+import {testRegistry} from "../monitor-registry-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -13,7 +14,7 @@ let version = "a".repeat(24), base;
 const state = structuredClone(INITIAL_SNAPSHOT);
 state.information_updated_at = new Date().toISOString();
 const fixture = "UPDATES-FIXTURE";
-const env = { NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update(fixture).digest("hex"), DASHBOARD_SESSION_SECRET: "only-a-fixture-key",
+const env = { MONITOR_LOGINS:testRegistry(), NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update(fixture).digest("hex"), DASHBOARD_SESSION_SECRET: "only-a-fixture-key",
   CONTEXT_LOG: { getByName: () => ({ readNucleosomeProgress: async () => JSON.stringify(state) }) } };
 const server = createServer(async (incoming, outgoing) => {
   try {

@@ -84,13 +84,29 @@ async function validSessionValue(value: string | null, sessionSecret: string, sc
 export function scopedDashboardSession(cookieName: string, scope: string, days: number) {
   const maxAge = days * 24 * 60 * 60;
   return {
-    authorized(request: Request, secret: string) {
-      return Boolean(secret) && validSessionValue(cookieValue(request, cookieName), secret, scope, maxAge * 1000);
+    async identify(request: Request, secret: string) {
+      const value = cookieValue(request, cookieName);
+      if (!secret || !value) return null;
+      const pieces = value.split(".");
+      const legacy = pieces.length === 2;
+      if (!legacy && (pieces.length !== 3 || !/^[a-f0-9-]{36}$/.test(pieces[1]))) return null;
+      const signedScope = legacy ? scope : scope + ":" + pieces[1];
+      const signedValue = legacy ? value : pieces[0] + "." + pieces[2];
+      if (!await validSessionValue(signedValue, secret, signedScope, maxAge * 1000)) return null;
+      return { digest: await sha256(value), expires: Number(pieces[0]), legacy };
+    },
+    async authorized(request: Request, secret: string) {
+      return Boolean(await this.identify(request, secret));
+    },
+    async issue(secret: string) {
+      const expires = String(Date.now() + maxAge * 1000);
+      const nonce = crypto.randomUUID();
+      const value = [expires, nonce, await signature(secret, expires, scope + ":" + nonce)].join(".");
+      return { digest: await sha256(value), expires: Number(expires),
+        cookie: cookieName + "=" + value + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + maxAge };
     },
     async grant(secret: string) {
-      const expires = String(Date.now() + maxAge * 1000);
-      const value = `${expires}.${await signature(secret, expires, scope)}`;
-      return `${cookieName}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+      return (await this.issue(secret)).cookie;
     },
     expiredCookie() {
       return `${cookieName}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;

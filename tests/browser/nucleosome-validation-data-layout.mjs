@@ -1,3 +1,4 @@
+import {testRegistry} from "../monitor-registry-fixture.mjs";
 // Installed Chromium, local fixture auth and generic synthetic progress only.
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
@@ -25,7 +26,7 @@ if(!process.env.VALIDATION_LAYOUT_SOURCE){
  state.activities[0].validation_data={version:1,budget_approved:false,dt_fs:1,sample_interval_steps:20,force_pN:0,
   models:["exact_601","matched_control"].map(id=>({id,step:0,cap:5000,status:"prepared",guards_pass:null,recorded_at:null}))};
 }
-const env={NUCLEOSOME_PASSWORD_HASH:createHash("sha256").update(fixture).digest("hex"),DASHBOARD_SESSION_SECRET:"local-validation-layout-fixture-only",
+const env={ MONITOR_LOGINS:testRegistry(),NUCLEOSOME_PASSWORD_HASH:createHash("sha256").update(fixture).digest("hex"),DASHBOARD_SESSION_SECRET:"local-validation-layout-fixture-only",
  CONTEXT_LOG:{getByName:()=>({readNucleosomeProgress:async()=>JSON.stringify(state)})}};
 let base;
 const server=createServer(async(incoming,outgoing)=>{

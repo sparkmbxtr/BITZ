@@ -1,3 +1,4 @@
+import {testRegistry} from "../monitor-registry-fixture.mjs";
 // Real installed Chromium; local authentication and synthetic observations only.
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
@@ -23,7 +24,7 @@ state.activities=[{label:"Stage D: numerical qualification",state:"complete",det
  accounting:{prior_charged_steps_per_model:200,cumulative_cap_steps_per_model:1200,component_budgets_unchanged:true}},at)}];
 state.next_actions=["Finish the reviewed recording and assess its coverage."];
 const fixture="DESIGN-VALIDATION-LOCAL-FIXTURE";
-const env={NUCLEOSOME_PASSWORD_HASH:createHash("sha256").update(fixture).digest("hex"),DASHBOARD_SESSION_SECRET:"design-validation-local-only",
+const env={ MONITOR_LOGINS:testRegistry(),NUCLEOSOME_PASSWORD_HASH:createHash("sha256").update(fixture).digest("hex"),DASHBOARD_SESSION_SECRET:"design-validation-local-only",
  CONTEXT_LOG:{getByName:()=>({readNucleosomeProgress:async()=>JSON.stringify(state)})}};
 let base;const version="a".repeat(24);
 const server=createServer(async(incoming,outgoing)=>{

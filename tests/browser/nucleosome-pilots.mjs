@@ -1,3 +1,4 @@
+import {testRegistry} from "../monitor-registry-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -22,7 +23,7 @@ const state = structuredClone(INITIAL_SNAPSHOT);state.information_updated_at = n
 const stub = { readNucleosomeProgress:async()=>JSON.stringify(state),readPilotManifest:async()=>rawManifest,
   pilotAssetStatus:async(_,name)=>{const a=manifest.files.find(x=>x.name===name);return{parts:a.chunks.length,bytes:a.bytes}},
   readPilotChunk:async(_,name,index)=>{const a=manifest.files.find(x=>x.name===name),file=await open(join(assetRoot,name));try{const buffer=Buffer.alloc(a.chunks[index].bytes);await file.read(buffer,0,buffer.length,index*240*1024);return buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength)}finally{await file.close()}} };
-const env = {NUCLEOSOME_PASSWORD_HASH:createHash("sha256").update(fixture).digest("hex"),DASHBOARD_SESSION_SECRET:"pilot-browser-fixture-key",CONTEXT_LOG:{getByName:()=>stub}};
+const env = { MONITOR_LOGINS:testRegistry(),NUCLEOSOME_PASSWORD_HASH:createHash("sha256").update(fixture).digest("hex"),DASHBOARD_SESSION_SECRET:"pilot-browser-fixture-key",CONTEXT_LOG:{getByName:()=>stub}};
 let base;
 const server=createServer(async(incoming,outgoing)=>{try{
   const local=new URL(incoming.url,base);if(local.pathname==="/api/display-version"){outgoing.writeHead(200,{"Content-Type":"application/json"});outgoing.end(JSON.stringify({version:"development"}));return;}

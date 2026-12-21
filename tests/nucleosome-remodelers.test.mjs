@@ -1,3 +1,4 @@
+import {testRegistry} from "./monitor-registry-fixture.mjs";
 import { SPARK_TITLE } from "../worker/dashboard-tabs.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,7 +8,7 @@ import { dyadWriterClaims, routeRemodelerData } from "../worker/remodelers-data.
 import { dyadModel } from "../worker/remodelers-model.mjs";
 const origin="https://spark.bioengineering.workers.dev";
 const hash=raw=>createHash("sha256").update(raw).digest("hex");
-const env={NUCLEOSOME_PASSWORD_HASH:hash("unit-only"),DASHBOARD_SESSION_SECRET:"test-only"};
+const env={ MONITOR_LOGINS:testRegistry(),NUCLEOSOME_PASSWORD_HASH:hash("unit-only"),DASHBOARD_SESSION_SECRET:"test-only"};
 const route=(path,init)=>routeNucleosomeProgress(new Request(origin+path,init),env);
 
 test("Remodelers is a protected tab with a fixed return path, including a direct visit",async()=>{

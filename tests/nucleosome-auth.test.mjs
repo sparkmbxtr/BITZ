@@ -1,3 +1,4 @@
+import {testRegistry} from "./monitor-registry-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
@@ -6,7 +7,7 @@ import { monitorPasswordCasePolicy, monitorSession } from "../worker/nucleosome-
 import { routeNucleosomeProgress } from "../worker/nucleosome-progress.mjs";
 
 const origin = "https://spark.bioengineering.workers.dev";
-const env = { DASHBOARD_PASSWORD_HASH: createHash("sha256").update("EXAMPLE-TEST-PASSWORD").digest("hex"), DASHBOARD_SESSION_SECRET: "only-a-test-secret-never-used-for-production" };
+const env = { MONITOR_LOGINS:testRegistry(), DASHBOARD_PASSWORD_HASH: createHash("sha256").update("EXAMPLE-TEST-PASSWORD").digest("hex"), DASHBOARD_SESSION_SECRET: "only-a-test-secret-never-used-for-production" };
 const request = (path, options) => new Request(origin + path, options);
 const post = (password, extras = {}) => request("/api/nucleosome-auth", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json", ...extras }, body: JSON.stringify({ password }) });
 

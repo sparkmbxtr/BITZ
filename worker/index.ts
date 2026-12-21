@@ -4,6 +4,7 @@ import { routeNucleosomeProgress } from "./nucleosome-progress.mjs";
 import { routeDeploymentMetadata } from "./nucleosome-deployment.mjs";
 import { routePilotLibrary } from "./pilot-library.mjs";
 import { PilotStorage } from "./pilot-storage.mjs";
+import { MonitorLogins } from "./monitor-logins.mjs";
 import { MonitorPasswordStorage } from "./monitor-password-storage.mjs";
 import { routeExtraMonitorAccess } from "./monitor-extra-password.mjs";
 declare const __SPARK_DEPLOYMENT_METADATA__: Record<string, unknown>;
@@ -147,6 +148,9 @@ export class ContextLog extends DurableObject<Env> {
   }
 
   async readPilotManifest(revision: string) { return new PilotStorage(this.ctx.storage.sql).manifest(revision); }
+  async monitorLoginEvent(event: Record<string, unknown>) {
+    return this.ctx.storage.transactionSync(() => new MonitorLogins(this.ctx.storage.sql).apply(event));
+  }
   async readExtraMonitorAccess(enrollment: string) { return new MonitorPasswordStorage(this.ctx.storage.sql).read(enrollment); }
   async putExtraMonitorAccess(enrollment: string, payload: string) { return new MonitorPasswordStorage(this.ctx.storage.sql).put(enrollment, payload); }
   async putPilotManifest(revision: string, payload: string) { return new PilotStorage(this.ctx.storage.sql).putManifest(revision, payload); }

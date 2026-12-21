@@ -1,3 +1,4 @@
+import { deviceLabel, trackLogin } from "./monitor-logins.mjs";
 import { passwordVerifierReady, scopedDashboardSession, verifyPassword } from "../lib/dashboard-auth.ts";
 import { ADDITIONAL_ENROLLMENT, verifyExtraMonitorPassword } from "./monitor-extra-password.mjs";
 
@@ -27,9 +28,42 @@ function configuration(env) {
   return { hash, secret, verifierReady, signingReady, configured: verifierReady && signingReady };
 }
 
-export async function monitorAuthorized(request, env) {
-  const config = configuration(env);
-  return config.configured && await monitorSession.authorized(request, config.secret);
+export async function monitorIdentity(request, env) {
+  const config=configuration(env);
+  if(!config.configured)return null;
+  const token=await monitorSession.identify(request,config.secret);
+  if(!token)return null;
+  const active=await trackLogin(env,{...token,op:"visit",device:deviceLabel(request)});
+  return active ? {...token,...active} : null;
+}
+
+export async function monitorAuthorized(request,env) {
+  try {return Boolean(await monitorIdentity(request,env));} catch {return false;}
+}
+
+export async function manageLogins(request,env){
+  const reply=(data,status=200)=>Response.json(data,{headers,status});
+  try {
+    const self=await monitorIdentity(request,env);
+    if(!self)return reply({error:"Sign in again."},401);
+    if(!self.owner)return reply({error:"Access denied."},403);
+    const act=(op,fields={})=>trackLogin(env,{op,digest:self.digest,...fields});
+    if(request.method==="GET"){
+      const rows=await act("list");
+      return rows ? reply({rows}) : reply({error:"Sign in again."},401);
+    }
+    if(request.method!=="POST")return reply({error:"Method not allowed."},405);
+    if(request.headers.get("origin")!==new URL(request.url).origin)return reply({error:"Origin rejected."},403);
+    if(request.headers.get("content-type")?.split(";",1)[0]!=="application/json")return reply({error:"JSON required."},415);
+    if(!await act("attempt"))return reply({error:"Wait a minute before trying again."},429);
+    const body=await readLoginFields(request,"application/json");
+    if(!body || typeof body.target!=="string" || (body.target!=="others" && !/^[a-f0-9-]{36}$/.test(body.target)))
+      return reply({error:"Select a session."},400);
+    if(body.target===self.id)return reply({error:"Use Sign out to end this session."},400);
+    if(!await verifyMonitorPassword(body.password,configuration(env).hash))
+      return reply({error:"Main password not accepted."},403);
+    return await act("end",{target:body.target}) ? reply({ended:true}) : reply({error:"That session is no longer active."},409);
+  }catch{return reply({error:"Login records unavailable."},503);}
 }
 
 export function loginPage(request, configured = true) {
@@ -48,6 +82,10 @@ export function loginPage(request, configured = true) {
 export async function routeMonitorAuth(request, env) {
   const config = configuration(env);
   const reply = (body, status = 200, extra = {}) => Response.json(body, { status, headers: { ...headers, ...extra } });
+  if(request.method==="GET" && new URL(request.url).searchParams.get("view")==="current"){
+    try{return reply({id:(await monitorIdentity(request,env))?.id||null});}
+    catch{return reply({error:"Unavailable"},503);}
+  }
   if (request.method === "GET") return reply({ configured: config.configured, authorized: await monitorAuthorized(request, env), session_days: 7,
     password_verifier_ready: config.verifierReady, session_signing_ready: config.signingReady,
     password_case_policy: monitorPasswordCasePolicy,
@@ -67,11 +105,37 @@ export async function routeMonitorAuth(request, env) {
     }
     return reply({ error: "Origin rejected" }, 403);
   }
-  if (request.method === "DELETE") return reply({ locked: true }, 200, { "Set-Cookie": monitorSession.expiredCookie() });
+  if(request.method==="DELETE"){
+    try{
+      const self=await monitorIdentity(request,env);
+      if(self)await trackLogin(env,{op:"logout",digest:self.digest});
+    }catch{return reply({error:"Could not sign out. Try again."},503);}
+    return reply({locked:true},200,{"Set-Cookie":monitorSession.expiredCookie()});
+  }
   if (!config.configured) return reply({ error: "Access configuration unavailable" }, 503);
   if (Number(request.headers.get("content-length")) > 2048) return reply({ error: "Request too large" }, 413);
   if (!["application/json", "application/x-www-form-urlencoded"].includes(type)) return reply({ error: "Form or JSON required" }, 415);
-  let password;
+  const fields = await readLoginFields(request,type);
+  if(!fields)return reply({error:"Invalid request"},400);
+  const {password}=fields;
+  const kind=await verifyMonitorPassword(password,config.hash) ? "main"
+    : await verifyExtraMonitorPassword(password,env) ? "additional"
+    : await verifyExtraMonitorPassword(password,env,ADDITIONAL_ENROLLMENT) ? "guest" : null;
+  if(!kind){
+    return type === "application/json" ? reply({ error: "Password not accepted" }, 401)
+      : new Response(null, { status: 303, headers: { ...headers, Location: destination + "?login=incorrect" } });
+  }
+  const {cookie,digest,expires}=await monitorSession.issue(config.secret);
+  const prior=await monitorSession.identify(request,config.secret);
+  try{
+    if(!await trackLogin(env,{op:"start",kind,digest,expires,previous:prior?.digest||null,device:deviceLabel(request)}))
+      return reply({error:"Sign-in unavailable"},503);
+  }catch{return reply({error:"Sign-in unavailable"},503);}
+  return type === "application/json" ? reply({ authorized: true, session_days: 7 }, 200, { "Set-Cookie": cookie })
+    : new Response(null, { status: 303, headers: { ...headers, "Set-Cookie": cookie, Location: destination } });
+}
+
+async function readLoginFields(request,type) {
   try {
     const reader = request.body?.getReader();
     let length = 0;
@@ -81,22 +145,13 @@ export async function routeMonitorAuth(request, env) {
       const { done, value } = await reader.read();
       if (done) break;
       length += value.length;
-      if (length > 2048) { await reader.cancel(); return reply({ error: "Request too large" }, 413); }
+      if (length > 2048) { await reader.cancel(); return null; }
       chunks.push(value);
     }
     const bytes = new Uint8Array(length);
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
     const raw = new TextDecoder().decode(bytes);
-    password = type === "application/json" ? JSON.parse(raw).password : new URLSearchParams(raw).get("password");
-  } catch { return reply({ error: "Invalid request" }, 400); }
-  if (!await verifyMonitorPassword(password, config.hash)
-      && !await verifyExtraMonitorPassword(password, env)
-      && !await verifyExtraMonitorPassword(password, env, ADDITIONAL_ENROLLMENT)) {
-    return type === "application/json" ? reply({ error: "Password not accepted" }, 401)
-      : new Response(null, { status: 303, headers: { ...headers, Location: destination + "?login=incorrect" } });
-  }
-  const cookie = await monitorSession.grant(config.secret);
-  return type === "application/json" ? reply({ authorized: true, session_days: 7 }, 200, { "Set-Cookie": cookie })
-    : new Response(null, { status: 303, headers: { ...headers, "Set-Cookie": cookie, Location: destination } });
+    return type === "application/json" ? JSON.parse(raw) : {password:new URLSearchParams(raw).get("password")};
+  } catch { return null; }
 }

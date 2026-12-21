@@ -8,7 +8,8 @@ import { EXPERIMENT_DESIGN_HTML } from "./nucleosome-design.mjs";
 import { PILOT_EXPLORER_HTML, UNWRAP_PILOT_HTML } from "./pilot-pages.mjs";
 import { INITIAL_SNAPSHOT } from "./nucleosome-snapshot.mjs";
 import { progressWriterAuthorized } from "./nucleosome-oidc.mjs";
-import { loginPage, monitorAuthorized, routeMonitorAuth } from "./nucleosome-auth.mjs";
+import { withLoginControls } from "./monitor-login-panel.mjs";
+import { loginPage, monitorIdentity, monitorAuthorized, routeMonitorAuth, manageLogins } from "./nucleosome-auth.mjs";
 import { validateWslConnection, wslConnectionStatus } from "./nucleosome-wsl.mjs";
 
 const IDS = ["601-A", "control-A", "601-B", "control-B", "601-C", "control-C"];
@@ -124,6 +125,7 @@ function json(value, status = 200) {
 export async function routeNucleosomeProgress(request, env, authorize = progressWriterAuthorized) {
   const url = new URL(request.url);
   if (url.hostname !== "spark.bioengineering.workers.dev") return null;
+  if (url.pathname === "/api/nucleosome-logins") return manageLogins(request,env);
   if (url.pathname === "/api/nucleosome-auth") return routeMonitorAuth(request, env);
   if (url.pathname === "/api/remodeler-reference") return routeReference(request, env);
   if (url.pathname === "/api/remodeler-dyads") return routeRemodelerData(request, env);
@@ -133,8 +135,8 @@ export async function routeNucleosomeProgress(request, env, authorize = progress
   if (!api && !Object.hasOwn(pages, url.pathname)) return null;
   if (!api) {
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
-    const authorized = await monitorAuthorized(request, env);
-    return new Response(request.method === "HEAD" ? null : authorized ? pages[url.pathname] : loginPage(request), { headers: {
+    const identity = await monitorIdentity(request, env).catch(()=>null);
+    return new Response(request.method === "HEAD" ? null : identity ? withLoginControls(pages[url.pathname],identity) : loginPage(request), { headers: {
       "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store, max-age=0, must-revalidate", "CDN-Cache-Control": "no-store", "Pragma": "no-cache",
       "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
       "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow" } });

@@ -1,3 +1,4 @@
+import {testRegistry} from "./monitor-registry-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -9,7 +10,7 @@ import { INITIAL_SNAPSHOT } from "../worker/nucleosome-snapshot.mjs";
 
 const origin = "https://spark.bioengineering.workers.dev";
 const fixture = "DESIGN-ONLY-FIXTURE";
-const env = { NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update(fixture).digest("hex"),
+const env = { MONITOR_LOGINS:testRegistry(), NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update(fixture).digest("hex"),
   DASHBOARD_SESSION_SECRET: "design-fixture-key" };
 
 async function cookie() {

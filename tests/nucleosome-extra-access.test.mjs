@@ -1,3 +1,4 @@
+import {testRegistry} from "./monitor-registry-fixture.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash, pbkdf2Sync } from "node:crypto";
@@ -19,7 +20,7 @@ function fixture() {
     if (query.startsWith("SELECT")) return { toArray: () => stmt.all(...args) };
     stmt.run(...args); return { toArray: () => [] };
   } });
-  const env = { NUCLEOSOME_PASSWORD_HASH: sha(original), DASHBOARD_SESSION_SECRET: "unchanged-fixture-session-key",
+  const env = { MONITOR_LOGINS:testRegistry(), NUCLEOSOME_PASSWORD_HASH: sha(original), DASHBOARD_SESSION_SECRET: "unchanged-fixture-session-key",
     CONTEXT_LOG: { getByName: name => { assert.equal(name, "nucleosome-progress"); return {
       readExtraMonitorAccess: async id => storage.read(id), putExtraMonitorAccess: async (id, raw) => storage.put(id, raw),
     }; } } };

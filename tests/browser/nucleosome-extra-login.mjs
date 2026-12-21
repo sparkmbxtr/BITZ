@@ -1,3 +1,4 @@
+import {testRegistry} from "../monitor-registry-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash, pbkdf2Sync } from "node:crypto";
 import { createServer } from "node:http";
@@ -13,7 +14,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core")
 const executablePath = process.env.CHROMIUM_PATH || ["/usr/bin/chromium", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"].find(existsSync);
 assert.ok(executablePath, "An installed Chromium executable is required");
 const fixture = "BROWSER-LOGIN-FIXTURE";
-const env = { NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update(fixture).digest("hex"),
+const env = { MONITOR_LOGINS:testRegistry(), NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update(fixture).digest("hex"),
   DASHBOARD_SESSION_SECRET: "local-browser-fixture-key-not-production" };
 const supplemental = "SUPPLEMENTAL-BROWSER-FIXTURE";
 const salt = "ea24cd5b45f131e7118af12d584bed16";

@@ -1,3 +1,4 @@
+import {testRegistry} from "./monitor-registry-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -6,7 +7,7 @@ import { PHONE_LAYOUT_CSS } from "../worker/nucleosome-phone-layout.mjs";
 import { routeNucleosomeProgress } from "../worker/nucleosome-progress.mjs";
 
 const origin = "https://spark.bioengineering.workers.dev";
-const env = { NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update("lab-fixture").digest("hex"),
+const env = { MONITOR_LOGINS:testRegistry(), NUCLEOSOME_PASSWORD_HASH: createHash("sha256").update("lab-fixture").digest("hex"),
   DASHBOARD_SESSION_SECRET: "fixture-only" };
 const call = (path, options) => routeNucleosomeProgress(new Request(origin + path, options), env);
 const login = (view, password = "lab-fixture") => call("/api/nucleosome-auth?view=" + view, {

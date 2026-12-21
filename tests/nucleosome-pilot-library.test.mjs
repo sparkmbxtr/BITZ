@@ -1,3 +1,4 @@
+import {testRegistry} from "./monitor-registry-fixture.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -20,7 +21,7 @@ function setup(bytes = Buffer.from('saved historical coordinates, not a simulati
   const storage = new PilotStorage(sql);
   const stub = { readPilotManifest:async (...a) => storage.manifest(...a), putPilotManifest:async (...a) => storage.putManifest(...a),
     readPilotChunk:async (...a) => storage.chunk(...a), putPilotChunk:async (...a) => storage.putChunk(...a), pilotAssetStatus:async (...a) => storage.status(...a) };
-  const env = { NUCLEOSOME_PASSWORD_HASH:digest(fixture), DASHBOARD_SESSION_SECRET:"pilot-fixture-key", CONTEXT_LOG:{getByName:() => stub} };
+  const env = { MONITOR_LOGINS:testRegistry(), NUCLEOSOME_PASSWORD_HASH:digest(fixture), DASHBOARD_SESSION_SECRET:"pilot-fixture-key", CONTEXT_LOG:{getByName:() => stub} };
   const chunks = [];for (let i=0;i<bytes.length;i+=240*1024) {const part=bytes.subarray(i,i+240*1024);chunks.push({bytes:part.length,sha256:digest(part)});}
   const raw = JSON.stringify({version:1,files:[{name:"frames.bin",type:"application/octet-stream",bytes:bytes.length,sha256:digest(bytes),chunks}]});
   const revision = digest(raw), options={revision,authorize:async r => r.headers.get("authorization") === "fixture-writer"};
