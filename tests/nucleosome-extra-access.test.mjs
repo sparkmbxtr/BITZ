@@ -3,7 +3,7 @@ import test from "node:test";
 import { createHash, pbkdf2Sync } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { MonitorPasswordStorage } from "../worker/monitor-password-storage.mjs";
-import { allowedExtraAccessClaims, EXTRA_ACCESS_ENROLLMENT, routeExtraMonitorAccess } from "../worker/monitor-extra-password.mjs";
+import { ADDITIONAL_ENROLLMENT, allowedPlayspaceClaims, allowedExtraAccessClaims, EXTRA_ACCESS_ENROLLMENT, routeExtraMonitorAccess } from "../worker/monitor-extra-password.mjs";
 import { monitorSession, routeMonitorAuth } from "../worker/nucleosome-auth.mjs";
 
 const origin = "https://spark.bioengineering.workers.dev";
@@ -93,4 +93,50 @@ test("OIDC identity is restricted to the private repository, branch, audience an
   for (const change of [{ aud: "nucleosome-progress" }, { event_name: "workflow_dispatch" }, { repository_visibility: "public" },
     { ref: "refs/heads/main" }, { repository_id: "0" }, { workflow_ref: claims.workflow_ref.replace("enroll-extra-monitor-login-20261110", "publish-historical-pilots-20261110") },
     { exp: now - 1 }, { iat: now - 1000 }]) assert.equal(allowedExtraAccessClaims({ ...claims, ...change }, now), false);
+});
+
+test("an independent exact password uses the existing gateway and preserves both earlier access paths", async () => {
+  const s = fixture();
+  try {
+    const phrase = "EXAMPLE ONLY 2026";
+    const next = { ...record, enrollment:ADDITIONAL_ENROLLMENT,
+      hash:pbkdf2Sync(phrase, Buffer.from(salt,"hex"),100000,32,"sha256").toString("hex") };
+    const enroll = (item, authorized=true) => routeExtraMonitorAccess(
+      new Request(origin+"/api/playspace-enrollment",{method:"PUT",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(item)}),s.env,async (_,policy)=>authorized && policy===allowedPlayspaceClaims);
+    assert.equal((await s.enroll()).status,200);
+    const before = s.storage.read(EXTRA_ACCESS_ENROLLMENT);
+    assert.equal((await s.login(phrase)).status,401);
+    assert.equal((await s.enroll(next)).status,400);
+    assert.equal((await enroll(record)).status,400);
+    assert.equal((await enroll(next,false)).status,401);
+    assert.equal((await enroll(next)).status,200);
+    assert.equal((await enroll({...next,hash:"1".repeat(64)})).status,409);
+    assert.equal(s.storage.read(EXTRA_ACCESS_ENROLLMENT),before);
+    for(const input of [original,extra,phrase]) {
+      const result=await s.login(input,true);
+      assert.equal(result.status,303);
+      assert.equal(result.headers.get("location"),"/");
+      const cookie=result.headers.get("set-cookie").split(";",1)[0];
+      assert.ok(await monitorSession.authorized(new Request(origin,{headers:{Cookie:cookie}}),s.env.DASHBOARD_SESSION_SECRET));
+    }
+    for(const input of [phrase.toLowerCase(),phrase.replaceAll(" ",""),"invalid fixture"]) {
+      assert.equal((await s.login(input)).status,401);
+    }
+    assert.equal((await s.login(phrase)).status,200);
+  } finally {s.db.close();}
+});
+
+test("separate enrollment publisher is pinned to its own audience, workflow and private repository", () => {
+  const now=1800000000;
+  const claims={iss:"https://token.actions.githubusercontent.com",aud:"playspace-enrollment-20261221",
+    repository:"sparkmbxtr/nucleosome",repository_id:"1439578026",repository_owner_id:"324419950",
+    repository_visibility:"private",ref:"refs/heads/codex/nucleosome-c-sync",runner_environment:"github-hosted",
+    workflow_ref:"sparkmbxtr/nucleosome/.github/workflows/enroll-playspace-20261221.yml@refs/heads/codex/nucleosome-c-sync",
+    event_name:"push",iat:now-5,exp:now+300};
+  assert.ok(allowedPlayspaceClaims(claims,now));
+  assert.equal(allowedExtraAccessClaims(claims,now),false);
+  for(const change of [{repository_visibility:"public"},{workflow_ref:"different"},{aud:"nucleosome-progress"},
+    {ref:"refs/heads/main"},{event_name:"workflow_dispatch"},{exp:now}])
+    assert.equal(allowedPlayspaceClaims({...claims,...change},now),false);
 });

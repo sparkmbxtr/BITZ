@@ -1,3 +1,4 @@
+import { SPARK_TITLE } from "../worker/dashboard-tabs.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -37,8 +38,13 @@ test("Remodelers is a protected tab with a fixed return path, including a direct
   }
   for(const id of ["keyChr","keyGenes","keyBand","keyGaps","keyRows"])
     assert.ok(items.includes('id="'+id+'"'));
-  for(const view of [locked,html,await (await route("/")).text(),await (await route("/",{headers})).text()]){
-    assert.ok(view.includes('<div class="brand"><span>SPARK PHILIPP BMC</span>'));
+  for(const path of ["/","/nucleosome","/remodelers","/experiment-design","/pilot-explorer","/unwrap-pilot","/endeavors"]){
+    const signedOut=await (await route(path)).text();
+    assert.ok(!signedOut.includes(SPARK_TITLE));
+    assert.match(signedOut,/type="password"/);
+  }
+  for(const view of [html,await (await route("/",{headers})).text()]){
+    assert.ok(view.includes('<div class="brand"><span>'+SPARK_TITLE+'</span>'));
     assert.ok(view.includes('<span class="header-note">PLAYSPACE : EXPLORATORY VISUALIZATION</span>'));
   }
   assert.match(page.headers.get("cache-control"),/no-store/);

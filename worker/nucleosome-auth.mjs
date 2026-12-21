@@ -1,6 +1,5 @@
-import { playspaceHeader } from "./dashboard-tabs.mjs";
 import { passwordVerifierReady, scopedDashboardSession, verifyPassword } from "../lib/dashboard-auth.ts";
-import { verifyExtraMonitorPassword } from "./monitor-extra-password.mjs";
+import { ADDITIONAL_ENROLLMENT, verifyExtraMonitorPassword } from "./monitor-extra-password.mjs";
 
 export const monitorSession = scopedDashboardSession("__Host-spark_nucleosome_week", "spark-nucleosome-week-v1", 7);
 const headers = { "Cache-Control": "no-store, max-age=0", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin" };
@@ -35,18 +34,13 @@ export async function monitorAuthorized(request, env) {
 
 export function loginPage(request, configured = true) {
   const path = new URL(request.url).pathname;
-  const playspace = ["/","/nucleosome","/remodelers"].includes(path);
   const action = path === "/remodelers" ? "/api/nucleosome-auth?view=remodelers" :
     path === "/endeavors" ? "/api/nucleosome-auth?view=endeavors" : "/api/nucleosome-auth";
   const incorrect = new URL(request.url).searchParams.get("login") === "incorrect";
   const refresh = new URL(request.url).searchParams.get("login") === "refresh";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="same-origin"><title>SPARK BMC-LMU · Monitor access</title><style>
   *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101216;color:#e6e9ee;font:15px ui-monospace,SFMono-Regular,monospace;padding:24px}main{width:min(100%,420px);border:1px solid #343a43;border-radius:12px;padding:32px}h1{font-size:20px;line-height:1.5}p{color:#a8b0bd;line-height:1.6}label{display:block;margin:24px 0 8px}input,button{font:inherit;width:100%;padding:13px;border:1px solid #46505e;border-radius:6px}input{background:#191d24;color:#fff}button{margin-top:16px;background:#86c99a;color:#102018;cursor:pointer}.error{color:#efb38a}small{display:block;color:#a8b0bd;margin-top:20px;line-height:1.6}
-  body.with-heading{grid-template-rows:auto 1fr;gap:20px;padding:0 clamp(10px,2.8vw,56px) 24px}
-  .playspace{width:100%;max-width:2000px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid #343a43}
-  .playspace .brand{font-size:clamp(10px,3vw,17px);font-weight:650;letter-spacing:.045em;white-space:nowrap}
-  .playspace .header-note{color:#a1e4dc;font-size:clamp(9px,2.4vw,14px);line-height:1.25;text-align:right;text-wrap:balance}
-  </style></head><body class="${playspace ? 'with-heading' : ''}">${playspace ? playspaceHeader() : ''}<main>${playspace ? '' : '<p>SPARK BMC-LMU</p>'}<h1>${path === "/remodelers" ? "Remodelers vs mock" : "Nucleosome computation monitor"}</h1><p>Enter the access password. This browser will remember access for seven days.</p>
+  </style></head><body><main><p>SPARK BMC-LMU</p><h1>${path === "/remodelers" ? "Remodelers vs mock" : "Nucleosome computation monitor"}</h1><p>Enter the access password. This browser will remember access for seven days.</p>
   ${!configured ? '<p class="error">Access configuration is unavailable. Please contact the page owner.</p>' : `${incorrect ? '<p class="error" role="alert">Password not accepted. Please try again.</p>' : refresh ? '<p class="error" role="alert">The login page has been refreshed. Please enter the password again.</p>' : ''}<form action="${action}" method="post"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" autofocus><button type="submit">Open monitor</button></form>`}
   <small>Access is remembered on this device and browser. Private browsing or clearing cookies removes it.</small></main></body></html>`;
 }
@@ -96,7 +90,9 @@ export async function routeMonitorAuth(request, env) {
     const raw = new TextDecoder().decode(bytes);
     password = type === "application/json" ? JSON.parse(raw).password : new URLSearchParams(raw).get("password");
   } catch { return reply({ error: "Invalid request" }, 400); }
-  if (!await verifyMonitorPassword(password, config.hash) && !await verifyExtraMonitorPassword(password, env)) {
+  if (!await verifyMonitorPassword(password, config.hash)
+      && !await verifyExtraMonitorPassword(password, env)
+      && !await verifyExtraMonitorPassword(password, env, ADDITIONAL_ENROLLMENT)) {
     return type === "application/json" ? reply({ error: "Password not accepted" }, 401)
       : new Response(null, { status: 303, headers: { ...headers, Location: destination + "?login=incorrect" } });
   }
