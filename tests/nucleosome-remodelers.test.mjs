@@ -26,6 +26,12 @@ test("Remodelers is a protected tab with a fixed return path, including a direct
   assert.match(html,/data-workspace="remodelers"/);
   assert.match(html,/id="tab-remodelers" href="\/remodelers" aria-current="page"/);
   assert.match(html,/data-v="hs".*Human/);
+  assert.doesNotMatch(html,/include ct series|includect|id="ct"|\$\("ct"\)/i);
+  assert.match(html,/id="enzymes"/);
+  for(const view of [locked,html,await (await route("/")).text(),await (await route("/",{headers})).text()]){
+    assert.ok(view.includes('<div class="brand"><span>SPARK PHILIPP BMC</span>'));
+    assert.ok(view.includes('<span class="header-note">PLAYSPACE : EXPLORATORY VISUALIZATION</span>'));
+  }
   assert.match(page.headers.get("cache-control"),/no-store/);
   assert.doesNotMatch(html,/id="atlas-data">\{"/);
   assert.equal((await route("/api/remodeler-dyads",{headers,method:"PUT"})).status,401);

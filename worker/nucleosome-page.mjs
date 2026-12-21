@@ -4,7 +4,7 @@ import {PHONE_LAYOUT_CSS} from "./nucleosome-phone-layout.mjs";
 import {FITTED_LAYOUT_CSS, createFittedLayout} from "./nucleosome-fit-layout.mjs";
 import {VALIDATION_DATA_CSS, validationDataPresentation} from "./nucleosome-validation-data.mjs";
 import { stagePresentation } from "./nucleosome-stage-details.mjs";
-import { workspaceNavigation, WORKSPACE_SHELL_CSS } from "./dashboard-tabs.mjs";
+import { playspaceHeader, workspaceNavigation, WORKSPACE_SHELL_CSS } from "./dashboard-tabs.mjs";
 import { DASHBOARD_BUILD_VERSION } from "../lib/dashboard-version.ts";
 import { createDisplayUpdateMonitor } from "../lib/display-updates.ts";
 import { FULLSCREEN_CSS, FULLSCREEN_HTML, createFullscreenControl } from "./nucleosome-fullscreen.mjs";
@@ -78,7 +78,7 @@ ${PHONE_LAYOUT_CSS}
 </style>
 </head>
 <body data-workspace="nucleosome-c">
-<header><div class="header-inner"><div class="brand">SPARK BMC-LMU</div><div class="header-actions"><time id="updated" class="header-time" aria-label="Information update time in Berlin">------------</time>${FULLSCREEN_HTML}</div></div>${workspaceNavigation("nucleosome-c")}</header>
+<header>${playspaceHeader('<div class="header-actions"><time id="updated" class="header-time" aria-label="Information update time in Berlin">------------</time>' + FULLSCREEN_HTML + '</div>')}${workspaceNavigation("nucleosome-c")}</header>
 <main id="nucleosome-c" aria-labelledby="tab-nucleosome-c">
 <div class="title-row"><h1>Nucleosome <span>/ experiment</span></h1><div class="connection-group"><div class="feed"><i class="dot" id="feed-dot" aria-hidden="true"></i><span id="feed-state" role="status">Connecting</span></div></div></div>
 <div id="loading" class="loading" role="status">Loading progress…</div>

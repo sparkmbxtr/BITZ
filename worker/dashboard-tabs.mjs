@@ -8,6 +8,14 @@ export const WORKSPACE_TABS = Object.freeze([
   Object.freeze({ id: "remodelers", label: "Remodelers", href: "/remodelers" }),
 ]);
 
+
+export const SPARK_TITLE = "SPARK PHILIPP BMC";
+export const SPARK_NOTE = "PLAYSPACE : EXPLORATORY VISUALIZATION";
+export function playspaceHeader(actions = "") {
+  return '<div class="header-inner playspace"><div class="brand"><span>' + SPARK_TITLE +
+    '</span></div>' + actions + '<span class="header-note">' + SPARK_NOTE + '</span></div>';
+}
+
 // All sections use the same viewport, header, tab metrics and content frame.
 // Long documents scroll inside that frame so a scrollbar or active label cannot
 // move the navigation when a reader changes sections.
@@ -29,7 +37,7 @@ body[data-workspace] .header-inner,body[data-workspace] .workspace-tabs{
  width:100%;max-width:2000px;min-width:0;margin:0 auto;padding:0 var(--workspace-gutter);font:inherit
 }
 body[data-workspace] .header-inner{height:var(--header-height);display:flex;justify-content:space-between;align-items:center;gap:12px}
-body[data-workspace] .brand{flex:none;font-size:17px;font-weight:650;letter-spacing:.045em;white-space:nowrap}
+body[data-workspace] .brand{flex:none;width:19ch;font-size:17px;font-weight:650;letter-spacing:.045em;white-space:nowrap}
 body[data-workspace] .header-note,body[data-workspace] .header-time{
  min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c4b8ce;
  font-size:14px;font-weight:400;line-height:1.5;text-align:right;font-variant-numeric:tabular-nums
@@ -76,6 +84,19 @@ body[data-workspace] .title-row h1{margin:0;font-family:ui-monospace,SFMono-Regu
  body[data-workspace]{--header-height:28px;--tab-height:28px}
  body[data-workspace] .title-row{min-height:24px}
  body[data-workspace] .fullscreen-toggle{min-height:26px;padding-block:2px}
+}
+body[data-workspace] .playspace{position:relative}
+body[data-workspace] .playspace .header-note{color:#a1e4dc;letter-spacing:.045em;font-size:clamp(11px,1vw,14px)}
+body[data-workspace] .playspace .header-actions{margin-left:auto;margin-right:18px}
+@media(max-width:820px) {
+ body[data-workspace] .playspace .header-actions{margin-inline:0;gap:6px}
+ body[data-workspace] .playspace .fullscreen-label{display:none}
+}
+@media(max-width:630px) {
+ body[data-workspace] .brand{font-size:clamp(10px,3vw,13px)}
+ body[data-workspace] .playspace .header-note{white-space:normal;text-wrap:balance;font-size:clamp(9px,2.4vw,11px);line-height:1.2;letter-spacing:0}
+ body[data-workspace="nucleosome-c"] .playspace .brand>span{position:relative;top:-7px}
+ body[data-workspace="nucleosome-c"] .playspace .header-time{position:absolute;bottom:1px;left:var(--workspace-gutter);font-size:10px;letter-spacing:.06em}
 }
 @media print{html,body[data-workspace]{height:auto;overflow:visible;display:block}body[data-workspace]>main{height:auto;display:block;overflow:visible}body[data-workspace]>header{display:none}}
 `;

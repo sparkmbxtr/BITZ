@@ -25,13 +25,13 @@ export async function startExplorer(makeModel,readDNA) {
     const sheets=loci.filter(l=>l.page).sort((a,b)=>a.page-b.page);
     const atlas=[...sheets,...loci.filter(l=>!l.page)];
     const all=[...new Set(catalog.map(t=>t.name))];
-    let enabled=new Set(all), chosen=new Set(catalog.map(r=>r.i)), hist="";
+    let enabled=null, chosen=new Set(catalog.map(r=>r.i)), hist="";
     let c=atlas[0].c, p=atlas[0].p, selected=0, shown=[], seq=null, refStatus="Loading sacCer3…";
     let view, width, locus;
     const chr=k=>k==="Mito"?"chrM":"chr"+k;
     const label=(k,q)=>chr(k)+" · "+fmt(q);
-    const name=t=>t.name+" · "+t.set+" · "+t.condition;
-    const setName=t=>t.set==="Ct"?"Ct series":t.set==="hs"?"Human · hs":t.set==="scz"?"Yeast · scz":"Yeast · sc";
+    const name=t=>t.name+" · "+(t.set==="Ct"?"":t.set+" · ")+t.condition;
+    const setName=t=>t.set==="Ct"?(t.i<4?"dm_sc":"histones unspecified"):t.set==="hs"?"Human · hs":t.set==="scz"?"Yeast · scz":"Yeast · sc";
     const control=t=>t.pairing==="matched"?"4 h label match":t.pairing==="shared"?"shared "+t.set+" mock":"no assigned mock";
     const core=(k,d)=>d==null||!seq?"":seq(k,d-73,d+73);
     const base=()=>c+"_"+p;
@@ -69,9 +69,12 @@ export async function startExplorer(makeModel,readDNA) {
       }
       $("error").hidden=false;$("error").textContent="Try a gene symbol, an ORF, a candidate ID, or a coordinate such as chrIV:500000.";
     }
-    function rowAllowed(t) {
-      const match=t.set==="Ct"?$("ct").checked:!hist||(hist==="sc"?t.set.startsWith("sc"):t.set==="hs");
-      return match && enabled.has(t.name) && chosen.has(t.i);
+    // All follows the histone filter. Explicit selections can overlay the
+    // separate Ct series without assigning a species to its 8 h tracks.
+    function inGroup(t) {
+      if(enabled && !enabled.has(t.name))return false;
+      if(t.set==="Ct")return !hist || enabled!==null;
+      return !hist || (hist==="sc"?t.set==="sc"||t.set==="scz":t.set==="hs");
     }
     function compare(t) {
       const v=$("filter").value;
@@ -162,24 +165,34 @@ export async function startExplorer(makeModel,readDNA) {
       locus=loci.find(l=>l.c===c&&l.p===p);
       $("locus").value=locus?.id||"";$("chrom").value=c;
       $("where").textContent=(locus?locus.id+"  /  ":"")+label(c,p)+(locus?.name?"  ·  "+locus.name:"");
-      $("extents").textContent=fmt(view.start)+" – "+fmt(view.end)+" bp"+(locus?.page?"   /   Atlas p. "+locus.page:"")+(locus?.span!=null?"   /   Ct 4 h span "+locus.span+" bp":"");
+      $("extents").textContent="sacCer3   /   "+fmt(view.start)+" – "+fmt(view.end)+" bp"+(locus?.page?"   /   Atlas p. "+locus.page:"")+(locus?.span!=null?"   /   Ct 4 h span "+locus.span+" bp":"");
       $("left").disabled=view.start===1;$("right").disabled=view.end===lengths[c];
       for(const b of $("hist").children)b.setAttribute("aria-pressed",b.dataset.v===hist);
       for(const b of $("enzymes").children) {
         const n=b.dataset.name;
-        b.setAttribute("aria-pressed",n==="All"?enabled.size===all.length:enabled.has(n));
-        b.disabled=(n==="CtINO80ΔN"&&!$("ct").checked)||(n==="RSC"&&hist==="hs");
+        b.setAttribute("aria-pressed",n==="All"?enabled===null:!!enabled?.has(n)&&!(n==="RSC"&&hist==="hs"));
+        b.disabled=n==="RSC"&&hist==="hs";
       }
-      for(const o of $("choices").querySelectorAll("input"))o.checked=chosen.has(+o.value);
-      $("choose").textContent="Conditions ("+chosen.size+"/28) "+($("pairs").hidden?"▾":"▴");
-      shown=catalog.filter(rowAllowed).map(t=>pair(t,c,p)).filter(compare);
+      const available=catalog.filter(inGroup), rows=available.filter(t=>chosen.has(t.i));
+      for(const o of $("choices").querySelectorAll("input")){
+        o.checked=chosen.has(+o.value);
+        o.closest("label").hidden=!available.some(t=>t.i===+o.value);
+      }
+      for(const b of $("pairs").querySelectorAll("[data-check]")){
+        b.disabled=!["all","none"].includes(b.dataset.check)&&!available.some(t=>matchesPreset(t,b.dataset.check));
+      }
+      $("choose").textContent="Conditions ("+rows.length+"/"+available.length+") "+($("pairs").hidden?"▾":"▴");
+      shown=rows.map(t=>pair(t,c,p)).filter(compare);
       if(!shown.some(r=>r.i===selected))selected=shown[0]?.i??null;
-      $("counts").textContent=shown.length+" rows  ·  "+shown.filter(t=>t.delta!==null&&Math.abs(t.delta)<=5).length+" of "+shown.filter(t=>t.delta!==null).length+" pairs ≤5 bp";
+      const paired=shown.filter(t=>t.delta!==null);
+      $("counts").textContent=shown.length+" rows  ·  "+(paired.length ?
+        paired.filter(t=>Math.abs(t.delta)<=5).length+" of "+paired.length+" pairs ≤5 bp" :
+        c==="Mito"?"No chrM mock calls":"No paired gaps");
       $("save").disabled=!shown.length;$("print").disabled=false;
       overview();ruler();
       let prior="";
       $("lanes").innerHTML=shown.map(t=>{
-        const group=t.set==="Ct"?(t.mock===null?"CtINO80ΔN · 8 h · unpaired":"CtINO80ΔN · 4 h · mock matched by filename") :
+        const group=t.set==="Ct"?(t.mock===null?"CtINO80ΔN · 8 h · histones unspecified · unpaired":"CtINO80ΔN · dm_sc · 4 h · mock matched by filename") :
           t.set==="scz"?"RSC · scz · unpaired":"Low assembly degree · shared "+(hist||"sc or hs")+" mock · provisional";
         const s=(prior===group?"":'<div class="group">'+group+'</div>')+drawRow(t);prior=group;return s;
       }).join("")||'<p class="empty">No tracks match these settings. Choose another combination or reset the filters.</p>';
@@ -200,7 +213,7 @@ export async function startExplorer(makeModel,readDNA) {
         (s?'<small>'+fmt(d-73)+'–'+fmt(d+73)+' bp · GC '+gc(s)+'</small><div class="bases">'+s.slice(0,73)+'<mark>'+s[73]+'</mark>'+s.slice(74)+'</div>':'<p>'+esc(seq?"Full core unavailable at this position.":refStatus)+'</p>')+'</div>';
       };
       $("reading").innerHTML='<div class="row"><strong>'+esc(t.name+" · "+setName(t)+" · "+t.condition)+'</strong><span>'+control(t)+'</span>'+
-        (t.delta!==null?'<b>'+fmt(t.m)+' − '+fmt(t.d)+' = '+sign(t.delta)+' bp</b>':"")+'<button id="focusdyad" '+(t.d===null?"disabled":"")+'>Centre on dyad</button>'+
+        (t.delta!==null?'<b>'+fmt(t.m)+' − '+fmt(t.d)+' = '+sign(t.delta)+' bp</b>':t.d===null?"No remodeler call on "+chr(c):t.mock!==null?"No mock call on "+chr(c):"")+'<button id="focusdyad" '+(t.d===null?"disabled":"")+'>Centre on dyad</button>'+
         (seq&&core(c,t.d)?'<button id="cores">Core FASTA</button>':"")+'</div><div class="fragments">'+fragment(t.d,t.i,"Remodeler")+fragment(t.m,t.mock,"Mock")+
         '</div><p>Inferred 147 bp cores · reference strand 5′ to 3′ · base 74 highlighted. Select a different row label to inspect its pair.</p>';
     }
@@ -279,19 +292,21 @@ export async function startExplorer(makeModel,readDNA) {
     $("first").onclick=()=>jump(atlas[0].id);$("second").onclick=()=>jump(atlas[1].id);$("ref").onclick=()=>jump("C3");
     $("left").onclick=()=>go(c,Math.max(1,p-Math.floor(view.w/2)));
     $("right").onclick=()=>go(c,Math.min(lengths[c],p+Math.floor(view.w/2)));
-    for(const k of ["zoom","ct","filter"])$(k).onchange=render;
+    for(const k of ["zoom","filter"])$(k).onchange=render;
     $("hist").onclick=e=>{
       if(!e.target.matches("button"))return;
-      hist=e.target.dataset.v;$("ct").checked=!hist;
-      if(hist&&[...enabled].every(n=>n==="CtINO80ΔN"||(n==="RSC"&&hist==="hs")))enabled=new Set(all);
+      hist=e.target.dataset.v;
+      if(enabled&&!catalog.some(inGroup))enabled=null;
       render();
     };
     $("enzymes").onclick=e=>{
       const n=e.target.dataset.name;if(!n)return;
-      if(n==="All")enabled=new Set(all);
-      else if(enabled.size===all.length)enabled=new Set([n]);
-      else if(enabled.has(n))enabled.delete(n);
-      else enabled.add(n);
+      if(n==="All")enabled=null;
+      else if(!enabled)enabled=new Set([n]);
+      else if(enabled.has(n)){
+        enabled.delete(n);
+        if(!catalog.some(inGroup))enabled=null;
+      }else enabled.add(n);
       render();
     };
     function toggle(){
@@ -300,12 +315,18 @@ export async function startExplorer(makeModel,readDNA) {
     }
     $("choose").onclick=$("close").onclick=toggle;
     $("pairs").onchange=e=>{if(e.target.checked)chosen.add(+e.target.value);else chosen.delete(+e.target.value);render();};
+    function matchesPreset(t,a) {
+      return a==="all" || t.condition===a.replace("3h","3 h") || t.condition.toLowerCase().startsWith(a);
+    }
     $("pairs").onclick=e=>{
       const a=e.target.dataset.check;if(!a)return;
-      chosen=new Set(catalog.filter(t=>a==="all"||t.condition===a.replace("3h","3 h")||t.condition.toLowerCase().startsWith(a)).map(t=>t.i));render();
+      for(const t of catalog.filter(inGroup)){
+        if(matchesPreset(t,a))chosen.add(t.i);else chosen.delete(t.i);
+      }
+      render();
     };
     $("reset").onclick=()=>{
-      hist="";$("ct").checked=true;$("filter").value="";enabled=new Set(all);chosen=new Set(catalog.map(t=>t.i));
+      hist="";$("filter").value="";enabled=null;chosen=new Set(catalog.map(t=>t.i));
       $("pairs").hidden=true;$("choose").setAttribute("aria-expanded","false");render();
     };
     $("lanes").onclick=e=>{

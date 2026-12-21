@@ -38,7 +38,6 @@ svg{display:block;overflow:hidden}
 .focus{fill:#994014}
 .steps,.seg,.hist,.quick{gap:4px}.steps{flex-wrap:nowrap}
 .hist{display:grid}
-.includect{flex-direction:row;align-items:center;align-self:flex-end;height:32px;color:var(--ink);font-size:13px;gap:6px}
 button[aria-pressed=true]:not(.track):not(.fullscreen-toggle),#search button,#close{color:#fff;background:#075e59;border-color:#075e59}
 #counts{margin-left:auto;align-self:center;font-weight:600;color:#174e59}
 .chooser{justify-content:space-between;margin-top:12px}
@@ -127,7 +126,7 @@ footer{margin-top:8px}
  .track b{font-size:12px}.track small{line-height:1.35}.track em{font-size:10px;padding:1px 3px}
  .tools,.below{padding:10px}.tools .row{gap:6px}
  #chrom{min-width:72px}#query{width:100%}#search{flex:1;flex-wrap:nowrap}#search label{flex:1}
- .grow{flex-basis:100%}.filters label:not(.includect){flex:1}.includect{font-size:12px}
+ .grow{flex-basis:100%}.filters label{flex:1}
  .filters select{padding-inline:4px}.steps button{padding:3px 6px}#zoom{width:102px}.tools .filters{justify-content:space-between}
  .where{gap:2px;margin-top:9px}.where strong{font-size:16px}
  .legend,.group{font-size:11px;padding:6px 8px}.legend b{margin-left:0}
@@ -143,3 +142,4 @@ footer{margin-top:8px}
  .reading{margin-top:6px}.fragments{gap:8px}.fragments>div{padding:8px}.bases{font-size:11px}
 }
 `;
+
