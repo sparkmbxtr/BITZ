@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { routeNucleosomeProgress } from "../worker/nucleosome-progress.mjs";
+import { dyadWriterClaims, routeRemodelerData } from "../worker/remodelers-data.mjs";
+import { dyadModel } from "../worker/remodelers-model.mjs";
+const origin="https://spark.bioengineering.workers.dev";
+const hash=raw=>createHash("sha256").update(raw).digest("hex");
+const env={NUCLEOSOME_PASSWORD_HASH:hash("unit-only"),DASHBOARD_SESSION_SECRET:"test-only"};
+const route=(path,init)=>routeNucleosomeProgress(new Request(origin+path,init),env);
+
+test("Remodelers is a protected tab with a fixed return path, including a direct visit",async()=>{
+  const locked=await (await route("/remodelers")).text();
+  assert.match(locked,/action="\/api\/nucleosome-auth\?view=remodelers"/);
+  assert.doesNotMatch(locked,/id="explorer"/);
+  for(const path of ["/api/remodeler-dyads","/api/remodeler-reference"]) {
+    assert.equal((await route(path)).status,401);
+    assert.equal(await routeNucleosomeProgress(new Request("https://bitz.bioengineering.workers.dev"+path),env),null);
+  }
+  assert.equal((await route("/api/remodeler-dyads",{method:"PUT"})).status,401);
+  const login=await route("/api/nucleosome-auth?view=remodelers",{method:"POST",headers:{Origin:origin},body:new URLSearchParams({password:"unit-only"})});
+  assert.equal(login.headers.get("location"),"/remodelers");
+  const headers={Cookie:login.headers.get("set-cookie").split(";")[0]};
+  const page=await route("/remodelers",{headers});
+  const html=await page.text();
+  assert.match(html,/data-workspace="remodelers"/);
+  assert.match(html,/id="tab-remodelers" href="\/remodelers" aria-current="page"/);
+  assert.match(html,/data-v="hs".*Human/);
+  assert.match(page.headers.get("cache-control"),/no-store/);
+  assert.doesNotMatch(html,/id="atlas-data">\{"/);
+  assert.equal((await route("/api/remodeler-dyads",{headers,method:"PUT"})).status,401);
+});
+
+test("data publication checks the signed workflow identity and the precise content",async()=>{
+  const repository="sparkmbxtr/nucleosome",ref="refs/heads/codex/nucleosome-c-sync";
+  const c={iss:"https://token.actions.githubusercontent.com",aud:"remodeler-dyads",repository,
+    repository_id:"1439578026",repository_owner_id:"324419950",repository_visibility:"private",ref,
+    workflow_ref:repository+"/.github/workflows/publish-remodeler-dyads.yml@"+ref,
+    runner_environment:"github-hosted",event_name:"push",iat:100,exp:400};
+  assert.ok(dyadWriterClaims(c,101));
+  for (const change of [{repository_visibility:"public"},{aud:"nucleosome-progress"},{ref:"refs/heads/main"},{workflow_ref:"other"}])
+    assert.equal(dyadWriterClaims({...c,...change},101),false);
+  let stored;
+  const store={putPilotChunk:async(_k,_f,_i,v)=>{stored=v;return true;},readPilotChunk:async()=>stored};
+  const pub={publisher:()=>true,revision:hash("correct")};
+  const put=body=>routeRemodelerData(new Request(origin+"/api/remodeler-dyads",{method:"PUT",body,headers:{"content-length":String(body.length)}}),
+    {CONTEXT_LOG:{getByName:()=>store}},pub);
+  assert.equal((await put("wrong")).status,409);
+  assert.equal((await put("correct")).status,200);
+});
+
+test("reference for each gap is the row's remodeler, even where another mock is closer to the centre",()=>{
+  const names=["50","100","high50","high100"].map(x=>"Ct_dN_"+x);
+  names.push("ctdn_50","ctdn_100",...names.map(n=>n.replace("Ct_dN","mock")),"extra_1","extra_2");
+  for(const set of ["hs","sc"]) {
+    for(const n of ["chd1","isw1a","isw1b","isw2"])names.push(n+"_"+set+"_lowad_3h",n+"_"+set+"_lowad");
+    names.push("mock_"+set+"_lowad_control");
+    if(set==="sc")names.push("rsc_sc_lowad","rsc_scz_lowad_3h");
+    names.push("scino80_"+set+"_lowad_3h","scino80_"+set+"_lowad");
+  }
+  const tracks=names.map(path=>({path:path+".bed",coords:{I:path.startsWith("mock")?[90,111]:[104]}}));
+  const {catalog,pair,nearest,bounds}=dyadModel({tracks,lengths:{I:1000}});
+  assert.equal(catalog.length,28);
+  assert.deepEqual(catalog.filter(t=>t.mock===null).map(t=>t.i),[4,5,33]);
+  assert.equal(nearest([90,110],100),90);
+  assert.equal(nearest([],100),null);
+  for(const row of catalog){
+    const t=pair(row,"I",100);
+    assert.equal(t.delta,row.mock===null?null:7);
+    if(row.set==="sc")assert.equal(t.mock,31);
+    if(row.set==="hs")assert.equal(t.mock,20);
+    assert.equal(pair(row,"II",111).delta,null);
+  }
+  assert.deepEqual(bounds("I",5,147),{start:1,end:147,w:147});
+  assert.deepEqual(bounds("I",1000,147),{start:854,end:1000,w:147});
+});
+

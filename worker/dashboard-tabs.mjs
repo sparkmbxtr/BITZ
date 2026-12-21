@@ -5,6 +5,7 @@ export const WORKSPACE_TABS = Object.freeze([
   Object.freeze({ id: "pilot-explorer", label: "Pilot Explorer", href: "/pilot-explorer" }),
   Object.freeze({ id: "unwrap-pilot", label: "Unwrap Pilot", href: "/unwrap-pilot" }),
   Object.freeze({ id: "endeavors", label: "ENDEAVORS", href: "/endeavors" }),
+  Object.freeze({ id: "remodelers", label: "Remodelers", href: "/remodelers" }),
 ]);
 
 // All sections use the same viewport, header, tab metrics and content frame.
@@ -44,6 +45,7 @@ body[data-workspace] #tab-nucleosome-c{background:#432039;color:#efd9e9;border-c
 body[data-workspace] #tab-experiment-design{background:#f3d780;color:#4b1b31;border-color:#b59656}
 body[data-workspace] #tab-pilot-explorer,body[data-workspace] #tab-unwrap-pilot{background:#0a1119;color:#d4e0ed;border-color:#354452}
 body[data-workspace] #tab-endeavors{background:#302956;color:#e5e0ff;border-color:#7065a6}
+body[data-workspace] #tab-remodelers{background:#0b383e;color:#a6f5e1;border-color:#427f7f}
 body[data-workspace] .workspace-tab:hover{filter:brightness(1.13)}
 body[data-workspace] .workspace-tab:focus-visible{outline:2px solid currentColor;outline-offset:-4px}
 body[data-workspace] .workspace-tab[aria-current="page"]{box-shadow:inset 0 3px currentColor}
@@ -57,7 +59,7 @@ body[data-workspace] .title-row h1{margin:0;font-family:ui-monospace,SFMono-Regu
  body[data-workspace] .header-time,body[data-workspace] .header-note{font-size:12px}
  body[data-workspace] .workspace-tab{padding:3px 12px}
 }
-@media(max-width:910px){
+@media(max-width:980px){
  body[data-workspace] .workspace-tabs{grid-template-columns:repeat(${WORKSPACE_TABS.length},minmax(0,1fr));gap:3px}
  body[data-workspace] .workspace-tab{padding:3px 2px;letter-spacing:0;font-size:12px;line-height:1.15;white-space:normal}
 }
@@ -66,8 +68,8 @@ body[data-workspace] .title-row h1{margin:0;font-family:ui-monospace,SFMono-Regu
  body[data-workspace] .title-row{min-height:30px}
  body[data-workspace] .title-row h1{font-size:14px}
 }
-@media(max-width:500px){
- body[data-workspace] .workspace-tabs{padding:0 5px;gap:2px;grid-template-columns:11fr 10fr 8fr 7fr 10fr}
+@media(max-width:565px){
+ body[data-workspace] .workspace-tabs{padding:0 5px;gap:2px;grid-template-columns:repeat(3,minmax(0,1fr))}
  body[data-workspace] .workspace-tab{padding:3px 1px;font:600 clamp(10px,2.94vw,12px)/1.15 system-ui,sans-serif;overflow-wrap:anywhere}
 }
 @media(max-height:500px) and (min-width:701px){

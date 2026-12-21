@@ -33,7 +33,9 @@ export async function monitorAuthorized(request, env) {
 }
 
 export function loginPage(request, configured = true) {
-  const action = new URL(request.url).pathname === "/endeavors" ? "/api/nucleosome-auth?view=endeavors" : "/api/nucleosome-auth";
+  const path = new URL(request.url).pathname;
+  const action = path === "/remodelers" ? "/api/nucleosome-auth?view=remodelers" :
+    path === "/endeavors" ? "/api/nucleosome-auth?view=endeavors" : "/api/nucleosome-auth";
   const incorrect = new URL(request.url).searchParams.get("login") === "incorrect";
   const refresh = new URL(request.url).searchParams.get("login") === "refresh";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="same-origin"><title>SPARK BMC-LMU · Monitor access</title><style>
@@ -54,7 +56,8 @@ export async function routeMonitorAuth(request, env) {
   if (!["POST", "DELETE"].includes(request.method)) return reply({ error: "Method not allowed" }, 405, { Allow: "GET, POST, DELETE" });
   const type = request.headers.get("content-type")?.split(";", 1)[0].trim();
   // Accept a fixed view name, never a redirect URL supplied by the browser.
-  const destination = new URL(request.url).searchParams.get("view") === "endeavors" ? "/endeavors" : "/";
+  const view = new URL(request.url).searchParams.get("view");
+  const destination = view === "remodelers" ? "/remodelers" : view === "endeavors" ? "/endeavors" : "/";
   // Preserve the strict origin check. Old pages sent no-referrer, which makes
   // browser form navigations serialize Origin as null. Refresh those forms
   // onto the corrected same-origin page without granting any session.

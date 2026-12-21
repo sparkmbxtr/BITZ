@@ -60,7 +60,7 @@ function sameShell(a, b, label) {
   for (const key of ["header", "brand", "navigation", "main"]) sameRect(a[key], b[key], label + " " + key);
   // The compact progress dashboard omits its heading to fit the live data.
   if (a.title.height && b.title.height) sameRect(a.title, b.title, label + " title", false);
-  assert.equal(a.tabs.length, 5);
+  assert.equal(a.tabs.length, 6);
   assert.equal(b.tabs.length, a.tabs.length);
   a.tabs.forEach((tab, index) => sameRect(tab, b.tabs[index], label + " tab " + index));
 }

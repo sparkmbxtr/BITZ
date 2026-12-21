@@ -1,5 +1,7 @@
 import { validateDailyProgressSamples, mergeDailyProgressSamples, estimateTimeRange } from './nucleosome-estimates.mjs';
 import { validateControls, validateActivities, validateNextActions, validateGuardSummary } from "./nucleosome-controls.mjs";
+import { REMODELERS_HTML } from "./remodelers-page.mjs";
+import { routeRemodelerData, routeReference } from "./remodelers-data.mjs";
 import { ENDEAVORS_HTML } from "./endeavors.mjs";
 import { DASHBOARD_HTML } from "./nucleosome-page.mjs";
 import { EXPERIMENT_DESIGN_HTML } from "./nucleosome-design.mjs";
@@ -123,9 +125,11 @@ export async function routeNucleosomeProgress(request, env, authorize = progress
   const url = new URL(request.url);
   if (url.hostname !== "spark.bioengineering.workers.dev") return null;
   if (url.pathname === "/api/nucleosome-auth") return routeMonitorAuth(request, env);
+  if (url.pathname === "/api/remodeler-reference") return routeReference(request, env);
+  if (url.pathname === "/api/remodeler-dyads") return routeRemodelerData(request, env);
   const api = url.pathname === "/api/nucleosome-progress";
   const pages = { "/": DASHBOARD_HTML, "/nucleosome": DASHBOARD_HTML, "/experiment-design": EXPERIMENT_DESIGN_HTML,
-    "/pilot-explorer": PILOT_EXPLORER_HTML, "/unwrap-pilot": UNWRAP_PILOT_HTML, "/endeavors": ENDEAVORS_HTML };
+    "/pilot-explorer": PILOT_EXPLORER_HTML, "/unwrap-pilot": UNWRAP_PILOT_HTML, "/endeavors": ENDEAVORS_HTML, "/remodelers": REMODELERS_HTML };
   if (!api && !Object.hasOwn(pages, url.pathname)) return null;
   if (!api) {
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });

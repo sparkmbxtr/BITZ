@@ -35,7 +35,7 @@ test("each workspace section shares one navigation grid including the compact mo
   const cookie = (await login("endeavors")).headers.get("set-cookie").split(";")[0];
   assert.doesNotMatch(PHONE_LAYOUT_CSS, /\.workspace-tab|\.header-inner|--workspace-gutter/);
   const links = WORKSPACE_TABS.map(t => t.href);
-  assert.deepEqual(links, ["/nucleosome","/experiment-design","/pilot-explorer","/unwrap-pilot","/endeavors"]);
+  assert.deepEqual(links, ["/nucleosome","/experiment-design","/pilot-explorer","/unwrap-pilot","/endeavors","/remodelers"]);
   for (const { id, href } of WORKSPACE_TABS) {
     const response = await call(href, {headers:{Cookie:cookie}});
     assert.equal(response.status, 200);
