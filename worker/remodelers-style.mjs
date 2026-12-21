@@ -171,5 +171,76 @@ footer{margin-top:8px}
  .lane,.track{min-height:28px}.tool,.line{print-color-adjust:exact}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
  .reading{margin-top:6px}.fragments{gap:8px}.fragments>div{padding:8px}.bases{font-size:11px}
 }
+:root{--violet:#6535aa;--midrank:#07797b;--lowrank:#839cae}
+.tier1{--tier:var(--violet)}.tier2{--tier:var(--midrank)}.tier3{--tier:var(--lowrank)}
+.marks{stroke:var(--tier);stroke-width:1.55;fill:none}.marks.tier1{stroke-width:2.9}.marks.tier3{stroke-width:1.2}
+.selectedDot{fill:var(--tier);stroke:#fff;stroke-width:1.3}
+#overview{margin:4px 0 2px}
+#matchTools{border-bottom:1px solid #d5e0e6;padding:3px 0 9px;margin-bottom:9px}
+.matchHead,.matchButtons,.hitFoot,.ranktop,.pages,#hitKey,.evidenceRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.matchHead{gap:7px 15px}
+.matchHead label,.evidenceRow label{flex-direction:row;align-items:center;gap:6px;white-space:nowrap;font-size:12px}
+#matchTools select,#matchTools button,.evidenceRow select,.evidenceRow button{font-size:12px;padding:4px 8px;min-height:28px}
+.matchCount{min-width:125px;display:grid;line-height:1.25}
+#hitNumber{color:var(--violet);font-size:14px}
+#hitTotal{font-size:11.5px;color:var(--soft)}
+.matchButtons{margin-left:auto;gap:4px}
+#matchTools #hitNext,#matchTools #hitPrev{font-size:18px;line-height:1;width:28px;padding:1px}
+#matchTools #toggleRank{background:#5b349a;color:white;font-weight:650;border-color:#5b349a;margin-left:4px}
+#matchTools #toggleRank:hover{background:#45267e}
+.hitFoot,.evidenceRow{justify-content:space-between;font-size:12px;color:#425e70;margin-top:7px;line-height:1.32}
+#hitNow{color:#27435a;font-weight:600}
+#hitKey{gap:6px 6px;font-size:11.5px}
+#hitKey i{display:inline-block;width:4px;background:var(--tier);border-radius:1px;align-self:flex-end;margin-bottom:1px}
+#hitKey i:not(:first-child){margin-left:7px}
+#hitKey .tier1{height:15px}#hitKey .tier2{height:10px}#hitKey .tier3{height:6px}
+.evidenceRow{justify-content:flex-start;gap:6px 14px}
+.evidenceRow label{font-size:11.5px}.evidenceRow select{min-height:25px;padding:1px 5px}
+#evidenceHelp{margin-left:auto;color:#215965;background:transparent;border:0;text-decoration:underline;text-underline-offset:2px}
+#rankBox{background:white;border:1px solid #c9d6e3;border-top:3px solid #8050b5;border-radius:7px;padding:10px 14px;margin-top:9px}
+#rankRule{font-size:12px;color:#455f72;line-height:1.45;margin:7px 0 9px}
+.ranktop b{margin-right:auto;font-size:15px}
+.tableWrap{max-width:100%;overflow-x:auto}
+.tableWrap table{width:100%;border-collapse:collapse;font-size:12px;text-align:left;font-variant-numeric:tabular-nums}
+.tableWrap th{font-size:11.5px;background:#edf3f7;color:#466076}
+.tableWrap td,.tableWrap th{border-bottom:1px solid #d8e2e8;white-space:nowrap;padding:6px 9px}
+.tableWrap td:not(:first-child),.tableWrap th:not(:first-child){text-align:right}
+.hitTable td:nth-child(2),.hitTable th:nth-child(2){text-align:left}
+.hitTable tbody tr[data-hit]{cursor:pointer}.hitTable tr[data-hit] td:first-child{border-left:4px solid var(--tier)}
+.hitTable tr.inspected,.hitTable tr[data-hit]:hover{background:#f3eefb}
+.hitTable td:first-child b{color:#324a5c}
+#matchTools .hitLink{color:#145065;border:none;background:transparent;padding:0;min-height:17px;font-size:12px;font-weight:650;text-align:left}
+.hitLink:hover{text-decoration:underline}
+.meter{display:inline-block;width:72px;height:7px;border-radius:3px;margin:0 10px 1px 0;background:#e6ecf2;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--tier)}
+.pages{margin-top:8px;justify-content:center;gap:12px;font-size:12px;color:#425e70}
+.lane.support .track b:before{content:"";display:inline-block;width:6px;height:12px;background:var(--tier);border-radius:1px;margin:0 5px 0 0;vertical-align:-1px}
+#context{scroll-margin-top:12px}.auditTable .assigned{background:#e5f4ee}
+#context .auditTable td:first-child{font-family:ui-monospace,monospace}
+#context strong,#context b{color:#174a58}
+#context .auditTable td:nth-child(2),#context .auditTable th:nth-child(2){text-align:left}
+@media(max-width:1150px){
+.matchHead{gap:7px 10px}.matchHead label{align-items:flex-start;flex-direction:column;gap:2px}.matchButtons{align-self:flex-end}
+}
+@media(max-width:860px){
+.matchHead{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.matchCount{grid-column:1/-1;display:flex;gap:6px;align-items:center}
+.matchButtons{margin-left:0;grid-column:1/-1}
+.matchHead select{width:100%}#toggleRank{margin-left:auto!important}#rankBox{padding:7px}
+#matchTools .hitLink{white-space:normal;min-width:134px} #matchTools td,.tableWrap th{padding:4px 5px}
+.meter{width:39px;margin-right:5px}
+#hitNow,.evidenceRow,.hitFoot{font-size:11.5px}
+}
+@media(max-width:520px){
+.matchHead{grid-template-columns:1.1fr .75fr 1.15fr}
+#matchTools select,#matchTools button,.evidenceRow label,.evidenceRow button,.evidenceRow select,.matchHead label{font-size:11px;padding-inline:3px}
+#matchTools label{min-width:0;padding:0}#hitKey{font-size:10px}
+#matchTools #hitPrev,#matchTools #hitNext{width:23px}
+.evidenceRow{gap:3px 6px}.evidenceRow label{white-space:normal;flex-wrap:wrap}
+#evidenceHelp{margin-left:0}.tableWrap th,.tableWrap td{font-size:11px}
+}
+@media print{.matchButtons,.pages,.ranktop button,#evidenceHelp{display:none!important}.tableWrap{overflow:visible}.matchHead{display:flex}}
+
+
 `;
 

@@ -3,7 +3,8 @@ export function dyadModel(data) {
   const {tracks:T, lengths} = data;
   const catalog = [];
   function track(i, name, set, condition, mock = null, pairing = "unpaired") {
-    catalog.push({i,name,set,condition,mock,pairing});
+    // Use the 28 condition indices. Raw track indices include controls and exceed 31.
+    catalog.push({i,name,set,condition,mock,pairing,bit:1<<catalog.length});
   }
   ["Low · 50 nM","Low · 100 nM","High · 50 nM","High · 100 nM"].forEach((condition,i)=>
     track(i,"CtINO80ΔN","Ct",condition+" · 4 h",i+6,"matched"));
@@ -45,7 +46,95 @@ export function dyadModel(data) {
     const n=lengths[c], w=Math.min(width||n,n), start=Math.max(1,Math.min(p-Math.floor(w/2),n-w+1));
     return {start,end:start+w-1,w};
   }
-  return {catalog,lower,nearest,pair,bounds};
+  // Scan the underlying calls, never the atlas shortlist or the rows near the viewing centre.
+  // All within-track spacings in this archive exceed twice the largest supported span (10 bp).
+  function mapRows(rows,filter) {
+    if(filter==="near"||filter==="far")return rows.filter(t=>t.mock!==null);
+    return rows.filter(t=>!filter||t.pairing===filter);
+  }
+  function summarize(k,events,i,j,centre) {
+    let mask=0,lo=null,hi=null,paired=0,close=0,types=0;
+    for(let b=i;b<j;b++){
+      const e=events[b];
+      mask|=e.bit;
+      types|=e.type;
+      if(e.gap===null)continue;
+      paired++;if(e.gap<=5)close++;
+      if(lo===null||e.gap<lo)lo=e.gap;
+      if(hi===null||e.gap>hi)hi=e.gap;
+    }
+    const start=events[i].d,end=events[j-1].d;
+    return {c:k,p:centre??events[Math.floor((i+j-1)/2)].d,start,end,span:end-start,
+      n:j-i,mask,types,lo,hi,paired,close};
+  }
+  function scan(rows,filter,mode,limit,ctResults=null,includeShared=false){
+    if(!Number.isInteger(limit)||limit<0||limit>10)throw Error("Choose a dyad span between 0 and 10 bp.");
+    const withGaps=filter==="near"||filter==="far";
+    const scope=mapRows(rows,filter).filter(t=>!withGaps||includeShared||t.pairing!=="shared"),hits=[];
+    if(!scope.length)return {scope,hits};
+    const types=[...new Set(scope.map(t=>t.name))],allTypes=(1<<types.length)-1;
+    const typeOf=t=>1<<types.indexOf(t.name);
+    // The Ct screen has its own fixed anchor, six-track option and four-pair mock predicate.
+    if(ctResults!==null){
+      for(const row of ctResults){
+        const events=row.six.slice(0,scope.length).map(t=>({bit:t.bit,d:t.d,type:1,gap:t.delta===null?null:Math.abs(t.delta)})).sort((a,b)=>a.d-b.d);
+        hits.push(summarize(row.c,events,0,events.length,row.p));
+      }
+      return {scope,hits};
+    }
+    for(const k of Object.keys(lengths)){
+      const events=[];
+      for(const t of scope){
+        const mock=t.mock===null||(!includeShared&&t.pairing==="shared")?[]:T[t.mock].coords[k]||[],type=typeOf(t);
+        const ds=T[t.i].coords[k]||[];
+        for(let i=0;i<ds.length;i++){
+          const d=ds[i],m=nearest(mock,d),gap=m===null?null:Math.abs(m-d);
+          if(i&&d-ds[i-1]<=2*limit)throw Error("The scan requires separated calls within each track.");
+          if((filter==="near"||filter==="far")&&(gap===null||(gap<=5)!==(filter==="near")))continue;
+          events.push({d,bit:t.bit,type,gap});
+        }
+      }
+      events.sort((a,b)=>a.d-b.d);
+      // Retain every maximal window with a bounded FULL span. No transitive chaining.
+      // Windows can overlap. An identical subset at the same right edge is counted only once.
+      let j=0,previousEnd=-1;
+      for(let i=0;i<events.length;){
+        const left=events[i].d;
+        while(j<events.length&&events[j].d-left<=limit)j++;
+        if(j>previousEnd){
+          previousEnd=j;
+          const min=mode==="all"?scope.length:mode==="overlap"?Math.min(2,scope.length):1;
+          if(j-i>=min){
+            const h=summarize(k,events,i,j);
+            if(mode!=="each"||h.types===allTypes)hits.push(h);
+          }
+        }
+        do{i++;}while(i<events.length && events[i].d===left);
+      }
+    }
+    return {scope,hits};
+  }
+  function rankHits(hits,criterion) {
+    const order=new Map(Object.keys(lengths).map((k,i)=>[k,i]));
+    // Coverage is primary. A gap of zero is a measured value. Missing comparisons stay missing.
+    function quality(a,b){
+      if(a.n!==b.n)return b.n-a.n;
+      if(criterion!=="span"){
+        if(a.paired!==b.paired)return b.paired-a.paired;
+        const gap=criterion==="far"?b.lo-a.lo:a.hi-b.hi;
+        if(gap)return gap;
+      }
+      return a.span-b.span;
+    }
+    hits.sort((a,b)=>quality(a,b)||order.get(a.c)-order.get(b.c)||a.p-b.p||a.start-b.start);
+    let r=0;
+    hits.forEach((v,i)=>{
+      if(!i||quality(hits[i-1],v))r=i+1;
+      v.rank=r;v.index=i;v.tier=r<=Math.ceil(hits.length/10)?1:r<=Math.ceil(hits.length/2)?2:3;
+    });
+    return hits;
+  }
+  return {catalog,lower,nearest,pair,bounds,scan,rankHits};
 }
 
 // Decode the pinned UCSC sacCer3.2bit file. Its index contains 17 chromosomes with no N blocks.

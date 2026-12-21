@@ -28,6 +28,8 @@ test("Remodelers is a protected tab with a fixed return path, including a direct
   assert.match(html,/data-workspace="remodelers"/);
   assert.match(html,/id="tab-remodelers" href="\/remodelers" aria-current="page"/);
   assert.match(html,/data-v="hs".*Human/);
+  for(const key of ["matchMode","matchSpan","rankBy","mapCt","rankRows","evidence","controlKey","extraCsv"])
+    assert.ok(html.includes('id="'+key+'"'));
   assert.doesNotMatch(html,/include ct series|includect|id="ct"|\$\("ct"\)/i);
   assert.match(html,/id="enzymes"/);
   assert.match(html,/<details id="visualLegend">/);
@@ -71,7 +73,7 @@ test("data publication checks the signed workflow identity and the precise conte
   assert.equal((await put("correct")).status,200);
 });
 
-test("reference for each gap is the row's remodeler, even where another mock is closer to the centre",()=>{
+function fixtureTracks(){
   const names=["50","100","high50","high100"].map(x=>"Ct_dN_"+x);
   names.push("ctdn_50","ctdn_100",...names.map(n=>n.replace("Ct_dN","mock")),"extra_1","extra_2");
   for(const set of ["hs","sc"]) {
@@ -80,7 +82,11 @@ test("reference for each gap is the row's remodeler, even where another mock is 
     if(set==="sc")names.push("rsc_sc_lowad","rsc_scz_lowad_3h");
     names.push("scino80_"+set+"_lowad_3h","scino80_"+set+"_lowad");
   }
-  const tracks=names.map(path=>({path:path+".bed",coords:{I:path.startsWith("mock")?[90,111]:[104]}}));
+  return names.map(path=>({path:path+".bed",coords:{I:path.startsWith("mock")?[90,111]:[104]}}));
+}
+
+test("reference for each gap is the row's remodeler, even where another mock is closer to the centre",()=>{
+  const tracks=fixtureTracks();
   const {catalog,pair,nearest,bounds}=dyadModel({tracks,lengths:{I:1000}});
   assert.equal(catalog.length,28);
   assert.deepEqual(catalog.filter(t=>t.mock===null).map(t=>t.i),[4,5,33]);
@@ -95,5 +101,54 @@ test("reference for each gap is the row's remodeler, even where another mock is 
   }
   assert.deepEqual(bounds("I",5,147),{start:1,end:147,w:147});
   assert.deepEqual(bounds("I",1000,147),{start:854,end:1000,w:147});
+});
+
+
+test("chromosome matches use full spans, preserve ties and track membership, and never chain",()=>{
+  const tracks=fixtureTracks();
+  const {catalog,scan,rankHits}=dyadModel({tracks,lengths:{I:1000}});
+  assert.equal(new Set(catalog.map(t=>t.bit)).size,28);
+  tracks[0].coords.I=[100,200,300,400];
+  tracks[1].coords.I=[102,205,310,402];
+  tracks[6].coords.I=[100,209,309,400];
+  tracks[7].coords.I=[103,199,305,401];
+  const rows=catalog.slice(0,2);
+  const hits=scan(rows,"","all",5).hits;
+  assert.deepEqual(hits.map(h=>[h.p,h.span,h.lo,h.hi]),[[100,2,0,1],[200,5,6,9],[400,2,0,1]]);
+  assert.deepEqual(rankHits(hits,"span").map(h=>[h.p,h.rank]),[[100,1],[400,1],[200,3]]);
+  assert.equal(rankHits(hits,"far")[0].p,200);
+  assert.equal(rankHits(hits,"near")[0].p,100);
+  assert.equal(scan(rows,"far","all",5).hits.length,1);
+  assert.equal(scan(rows,"near","all",5).hits.length,2);
+  assert.equal(scan(rows,"","all",0).hits.length,0);
+  assert.equal(scan(rows,"","all",10).hits.length,4);
+  assert.deepEqual(scan([],"","overlap",2).hits,[]);
+  assert.throws(()=>scan(rows,"","all",11));
+  // 100, 102, 106 form two overlapping windows at 5 bp. There is no 3-way match.
+  tracks[32].coords.I=[106];
+  const rsc=catalog.find(t=>t.i===32);
+  const three=[...rows,rsc];
+  assert.equal(scan(three,"","all",5).hits.length,0);
+  const both=scan(three,"","each",5).hits;
+  assert.equal(both.length,1);
+  assert.deepEqual([both[0].start,both[0].end,both[0].mask],[102,106,rows[1].bit|rsc.bit]);
+  assert.equal(scan(three,"","overlap",5).hits.length,4);
+});
+
+test("shared controls require opt-in and unassigned or missing calls never count as zero",()=>{
+  const tracks=fixtureTracks();
+  const {catalog,scan}=dyadModel({tracks,lengths:{I:1000}});
+  const shared=catalog.filter(t=>t.pairing==="shared"),unpaired=catalog.filter(t=>!t.mock);
+  assert.equal(shared.length,21);
+  const one=scan(shared,"","all",0).hits[0];
+  assert.deepEqual([one.n,one.paired,one.lo,one.hi],[21,0,null,null]);
+  assert.equal(scan(shared,"far","all",0).hits.length,0);
+  assert.equal(scan(shared,"far","all",0,null,true).hits[0].paired,21);
+  assert.equal(scan(unpaired,"","all",0,null,true).hits[0].paired,0);
+  assert.equal(scan(unpaired,"near","any",0,null,true).hits.length,0);
+  tracks[6].coords.I=[];
+  const h=scan(catalog,"matched","all",0).hits[0];
+  assert.deepEqual([h.n,h.paired,h.lo,h.hi],[4,3,7,7]);
+  assert.equal(scan(catalog,"far","all",0).hits.length,0);
 });
 

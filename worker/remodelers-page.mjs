@@ -32,31 +32,49 @@ ${workspaceNavigation("remodelers")}</header>
 <p id="error" role="alert" hidden></p>
 <div class="where"><strong id="where"></strong><span id="extents"></span></div>
 <div id="overview" aria-label="Chromosome navigator" role="slider" tabindex="0" aria-valuemin="1"></div>
+<div id="matchTools">
+<div class="matchHead">
+<div class="matchCount"><strong id="hitNumber" aria-live="polite"></strong><span id="hitTotal"></span></div>
+<label>Match<select id="matchMode"><option value="overlap">Overlap (2+)</option><option value="all">All conditions</option><option value="each">Each remodeler</option><option value="any">Any condition</option><option value="ct" hidden>Ct screen</option></select></label>
+<label>Max span<select id="matchSpan"><option value="0">0 bp</option><option value="2">2 bp</option><option value="3">3 bp</option><option value="5" selected>5 bp</option><option value="10">10 bp</option></select></label>
+<label>Rank by<select id="rankBy"><option value="span">Dyad agreement</option><option value="far">Far from mock</option><option value="near">Close to mock</option></select></label>
+<div class="matchButtons"><button id="hitPrev" aria-label="Previous match in rank order" title="Previous in rank order">‹</button><button id="bestMatch" title="Jump to the best-ranked match on this chromosome">Best on chr</button><button id="hitNext" aria-label="Next match in rank order" title="Next in rank order">›</button>
+<button id="toggleRank" aria-expanded="false" aria-controls="rankBox">Ranked list ▾</button></div>
+</div>
+<div class="hitFoot"><span id="hitKey"><i class="tier1"></i>Top 10% <i class="tier2"></i>To 50% <i class="tier3"></i>Lower half</span><span id="hitNow"></span></div>
+<div id="rankBox" hidden>
+<div class="ranktop"><b>Ranked positions</b><select id="hitScope" aria-label="Ranked list scope"><option value="chr">This chromosome</option><option value="all">All chromosomes</option></select><button id="mapCsv">Export matches</button><button id="hideRank" aria-label="Close ranked list">Close</button></div>
+<div id="rankRule"></div>
+<div class="tableWrap"><table class="hitTable"><thead><tr><th>Rank</th><th>Locus · position</th><th>Conditions</th><th>Span</th><th title="Minimum to maximum absolute mock gap for participating paired tracks">|Δ mock|</th><th title="Rows with an eligible gap divided by all supporting rows">Gaps scored</th></tr></thead><tbody id="rankRows"></tbody></table></div>
+<div class="pages"><button id="pageBack">‹ Previous</button><span id="pageLabel"></span><button id="pageNext">Next ›</button></div>
+</div></div>
 <div class="row filters">
 <div class="hist window"><label for="zoom">Window</label><div class="steps"><button id="left" aria-label="Pan left">←</button><select id="zoom" aria-label="Window"><option value="31">31 bp</option><option value="147">147 bp</option><option value="301">301 bp</option><option value="1500">1,500 bp</option><option value="2000" selected>2,000 bp</option><option value="10000">10 kb</option><option value="50000">50 kb</option><option value="0">Full chromosome</option></select><button id="right" aria-label="Pan right">→</button></div></div>
 <div class="hist"><span>Histones</span><div class="seg" id="hist"><button data-v="hs" aria-pressed="false">Human</button><button data-v="sc" aria-pressed="false">Yeast</button><button data-v="" aria-pressed="true">Both</button></div></div>
-<label>Comparison<select id="filter"><option value="">All rows</option><option value="matched">4 h matched</option><option value="shared">Shared control</option><option value="unpaired">Unpaired</option><option value="near">Gap ≤5 bp</option><option value="far">Gap &gt;5 bp</option></select></label>
+<label>Comparison<select id="filter"><option value="">All rows</option><option value="matched">4 h filename match</option><option value="shared">Shared · provisional</option><option value="unpaired">Unpaired · no assignment</option><option value="near">Gap ≤5 bp</option><option value="far">Gap &gt;5 bp</option></select></label>
 <button id="reset">Reset</button><span id="counts" aria-live="polite"></span>
 </div>
 <div class="chooser"><div class="chips" id="enzymes" role="group" aria-label="Select one or more remodelers"></div>
 <button id="choose" aria-expanded="false" aria-controls="pairs">Conditions ▾</button></div>
 <div id="pairs" hidden><div class="row"><b>Conditions for selected remodelers</b>
 <button data-check="all">Select all</button><button data-check="none">Clear</button><button data-check="3h">3 h only</button><button data-check="U">U only</button><button data-check="low">Ct low</button><button data-check="high">Ct high</button><button id="close">Done</button></div>
-<div id="choices"></div></div></div>
+<div id="choices"></div></div>
+<div class="evidenceRow"><label>Mocks for ranking &amp; gap filters<select id="evidence"><option value="labels">4 h filename matches</option><option value="shared">Include shared · provisional</option></select></label>
+<span id="evidenceNote"></span><button id="evidenceHelp">Why these mocks?</button></div></div>
 <div class="chart">
 <div class="frozen">
 <details id="visualLegend">
 <summary class="legend"><span><i></i>Remodeler</span><span class="orange"><i></i>Mock</span><span class="quiet">Faint ticks show other calls</span><b>Δ bp = mock − remodeler</b><strong>Visual legend</strong></summary>
 <dl class="legend-list">
-<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect class="bar" y="7" width="32" height="5" rx="2"/><path d="M5 4v11M26 4v11" stroke="#207dbe" stroke-width="2"/><rect class="region" x="11" y="2" width="9" height="15"/><path d="M15 0v19" stroke="#994014" stroke-width="2"/></svg>Chromosome</dt><dd>The grey strip spans <b id="keyChr"></b>. Blue ticks mark loci with atlas pages, grey ticks other loci. Orange marks the window and the dark line marks the selected base.</dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect class="bar" y="7" width="32" height="5" rx="2"/><path d="M5 4v11M26 4v11" stroke="#207dbe" stroke-width="2"/><rect class="region" x="11" y="2" width="9" height="15"/><path d="M15 0v19" stroke="#994014" stroke-width="2"/></svg>Chromosome</dt><dd>Coloured ticks above the strip show ranked matches. Click a tick to jump. Taller purple marks rank highest. The grey strip spans <b id="keyChr"></b>. Blue ticks mark loci with atlas pages, grey ticks other loci. Orange marks the window and the dark line marks the selected base.</dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><path class="forward" d="M0 1h25v7H0z"/><path class="reverse" d="M8 11h24v7H8z"/><path stroke="white" fill="none" stroke-width="1.5" d="M19 2l3 2.5L19 7m-5 5l-3 2.5 3 2.5"/></svg>Blue gene bars</dt><dd>Bars show annotated yeast genes within the window. Upper dark blue reads right (›), lower light blue reads left (‹). <b id="keyGenes"></b></dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect x="1" y="1" width="30" height="17" fill="#cbe9e9"/><path d="M16 1v17" stroke="#00695d" stroke-width="2"/></svg>Pale green band</dt><dd>The <b>147 bp</b> guide spans 73 bases on either side of the selected base plus the base itself. It stays fixed across rows. <b id="keyBand"></b></dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><circle class="active" cx="16" cy="9.5" r="6.8"/></svg>Green circle</dt><dd>The upper line marks the remodeler dyad nearest the selected base. A dyad is the centre of a nucleosome. Circle size carries no information about signal strength.</dd></div>
-<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect class="mock" x="9.5" y="3" width="13" height="13"/></svg>Red-orange square</dt><dd>The lower line marks the assigned mock call nearest <b>that row’s green circle</b>. Mock means incubation without remodeler. Equal distances favour the lower coordinate.</dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect class="mock" x="9.5" y="3" width="13" height="13"/></svg>Red-orange square</dt><dd>When available, the lower line marks the assigned mock call nearest <b>that row’s green circle</b>. Mock means incubation without remodeler. Equal distances favour the lower coordinate.</dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><path d="M2 4v10m5-10v10m5-10v10" stroke="#007969" stroke-width="2"/><path class="bridge" d="M17 5l7 10"/><path class="mock" d="M25 9V0l7 4.5Z"/></svg>Ticks and arrows</dt><dd>Faint ticks mark other calls and can merge at wide zoom. Arrows point to off-screen calls. The grey connector joins a pair. It cannot establish movement of one nucleosome.</dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><text x="16" y="16" fill="#a3400b" font-size="17" text-anchor="middle" font-weight="700">Δ</text></svg>Signed gap</dt><dd><b>Δ = mock − remodeler.</b> Negative puts the mock left, positive right. Zero means the same base. Underlining marks |Δ| ≤ 5 bp. <b id="keyGaps"></b></dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect x="5" y="1" width="22" height="17" fill="#cbe9e9"/><path d="M16 0v19" stroke="#00695d" stroke-width="2"/><path d="M1 0v19M31 0v19" class="edge"/></svg>Zoom and click</dt><dd>A 147 bp band looks narrower at 2,000 bp than at 301 bp. Dashed lines mark the proposed 1,500 bp insert edges when visible. Click the plot to recenter or a row label to inspect the pair.</dd></div>
-<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><path d="M6 3h20M6 9h20M6 15h20" stroke="#00695d" stroke-width="1.5"/><path d="M12 0v6m8 0v6m-5 0v6" stroke="#00695d" stroke-width="3"/></svg>Row filters</dt><dd><b id="keyRows"></b> Headings group rows by control type. Gap filters use absolute distance. Rows without both calls have no Δ and stay out of the pair count.</dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><path d="M6 3h20M6 9h20M6 15h20" stroke="#00695d" stroke-width="1.5"/><path d="M12 0v6m8 0v6m-5 0v6" stroke="#00695d" stroke-width="3"/></svg>Row filters</dt><dd><b id="keyRows"></b> A coloured stripe next to a row label means its dyad contributes to the selected match. Headings group rows by control type. Gap filters use absolute distance and the selected mock evidence. Provisional gaps remain visible in the unfiltered lanes. Rows without both calls have no Δ and stay out of the pair count.</dd></div>
 </dl><button id="closeLegend" type="button">Close legend</button>
 </details>
 <div class="line heading"><span>Remodeler <small> / condition</small></span><div id="axis"></div><span class="teal">Dyad</span><span class="orange">Mock</span><span>Δ bp</span></div>
@@ -65,16 +83,22 @@ ${workspaceNavigation("remodelers")}</header>
 </div>
 <div class="below">
 <div class="reading" id="reading" tabindex="-1"></div>
+<details id="context"><summary>Mock evidence · compare all eight controls with the selected dyad</summary><div id="unassigned"></div>
+<p><b>CtINO80ΔN 8 h sensitivity check across all chromosomes</b></p>
+<p>How often does switching between <code>mock_dmsc_kpni_lowad</code> and <code>mock_dmsc_lowad</code> change the classification at |Δ| ≤ 5 bp? Each track is compared with the same Ct dyad. Only sites with both distances enter the counts. Both comparisons are hypothetical and excluded from ranking.</p>
+<div id="sensitivity"></div><div class="row"><button id="extraCsv">Export 8 h sensitivity</button><button id="controlKey">Export control key</button><span>Review sheet for all 28 reactions and eight mocks. Confirmation fields are blank.</span></div></details>
 <details id="dna"><summary>Reference DNA · 1,500 bp insert and restriction sites</summary><div id="insert"></div></details>
 <details id="screen"><summary>CtINO80ΔN screen · 2, 5 and 10 bp thresholds</summary>
-<p><span id="results"></span> Span is the maximum minus the minimum dyad coordinate. Adding both 8 h tracks tests positional agreement. The mock comparison always uses the four 4 h pairs.</p>
+<p><span id="results"></span> Span is the maximum minus the minimum dyad coordinate. Adding both 8 h tracks tests positional agreement. Only the four 4 h filename matches contribute mock gaps.</p>
 <div class="row"><label>Ct conditions<select id="screenSet"><option value="4">Four 4 h tracks</option><option value="6">All six tracks</option></select></label>
 <label>Maximum span (bp)<select id="span"><option>0</option><option>2</option><option>3</option><option selected>5</option><option>10</option></select></label>
 <label>Paired mock gaps<select id="keep"><option value="">All candidates</option><option value="near">Any ≤5 bp</option><option value="far">All &gt;5 bp</option></select></label>
-<label class="grow">Jump to a result<select id="targets"></select></label><b id="total"></b><button id="screenCSV">Screen CSV</button></div>
-</details><details id="context"><summary>Unassigned mock tracks</summary><div id="unassigned"></div></details>
+<label class="grow">Jump to a result<select id="targets"></select></label><b id="total"></b><button id="screenCSV">Screen CSV</button><button id="mapCt">Map these Ct results</button></div>
+</details>
 <details><summary>How to read the comparison</summary>
-<div class="guide"><p><b>Coordinates.</b> Positions are 1-based on sacCer3. The vertical line marks the selected base. A pale band spans ±73 bp around the viewing centre and dashed boundaries mark the 1,500 bp insert when visible. Blue bars show SGD genes. The reference does not confirm the clone sequence.</p>
+<div class="guide"><p><b>Matching locations.</b> The strip uses all selected calls on each chromosome, including loci outside the atlas. A group extends only as far as the maximum span allows, measured from the first to the last dyad. Overlapping groups are possible. The marker uses the lower middle coordinate. If marks coincide at screen resolution, the highest rank appears on top. Open Ranked list to inspect them individually.</p>
+<p><b>Evidence.</b> Agreement ranks use genomic dyads across the selected conditions. A shared control is a provisional reference for several tracks. It enters mock-based ranking only when explicitly selected. Unpaired tracks never contribute a mock gap. A large gap may reflect a missing call. Colour shows rank within the selection. It cannot establish statistical confidence or nucleosome movement.</p>
+<p><b>Coordinates.</b> Positions are 1-based on sacCer3. The vertical line marks the selected base. A pale band spans ±73 bp around the viewing centre and dashed boundaries mark the 1,500 bp insert when visible. Blue bars show SGD genes. The reference does not confirm the clone sequence.</p>
 <p><b>Each row has its own reference.</b> Select the remodeler call closest to the chosen base on that chromosome. Find the nearest call in its assigned mock relative to that remodeler dyad. Ties use the lower coordinate. A negative Δ places mock to the left. Arrows mark off-screen calls. Large gaps do not establish movement of the same nucleosome.</p>
 <p><b>Controls.</b> CtINO80ΔN 4 h pairs match filename labels for assembly degree and nM. Human (hs) and yeast (sc) describe histone labels. Both use yeast DNA coordinates. The scz track is grouped with its yeast histone folder and flagged separately. Both shows the full set. In a single histone view, choose CtINO80ΔN to compare its separate series alongside selected remodelers. The 4 h filenames contain dm_sc. The 8 h filenames omit the histone field. Other lowad tracks use the shared sc or hs control provisionally. U indicates no time suffix. Shared controls do not establish identical incubation times or independent replicates. The two 8 h samples and RSC scz lack an assigned control. No mock track has a mitochondrial call, so chrM has no paired gaps.</p>
 <p><b>Reading the plot.</b> Choose a remodeler, then add or remove others with their buttons. All restores the group for the selected histones. Use the chromosome strip, click a position in a track or search by gene, candidate ID or coordinate. Click the row label for filenames and the inferred 147 bp core. At wide zoom, overlapping ticks merge. A 5 bp gap is an exploratory cutoff. Missing high-confidence calls cannot rule out weaker signal.</p></div>
