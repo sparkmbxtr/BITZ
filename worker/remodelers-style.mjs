@@ -102,6 +102,36 @@ details[open] summary{margin-bottom:10px}
 #inventory>div{grid-template-columns:82px 1fr 54px;border-top:1px solid var(--grid)}
 footer{margin-top:8px}
 .sr-only{position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+
+#visualLegend{border:0;padding:0}
+#visualLegend summary{list-style:none;margin:0;font-weight:500;cursor:pointer}
+#visualLegend summary::-webkit-details-marker{display:none}
+#visualLegend strong{display:inline-flex;align-items:center;gap:9px;color:var(--green);font-weight:650;background:#eef8f6;border:1px solid #b9d8d4;border-radius:5px;padding:4px 10px}
+#visualLegend strong::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
+#visualLegend[open] strong::after{transform:translateY(2px) rotate(225deg)}
+#visualLegend summary:hover strong,#visualLegend[open] strong{background:#d9eeea}
+.frozen:has(#visualLegend[open]){position:static}
+.legend-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 26px;margin:0 20px;padding:13px 0 16px;border-top:1px solid var(--grid)}
+.legend-list dt{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}
+.legend-list svg{width:28px;height:18px;flex-shrink:0}
+.legend-list dd{margin:5px 0 0 36px;font-size:12.5px;line-height:1.45;color:#385463}
+.legend-list b{color:#145954;font-weight:650}
+#closeLegend{display:none}
+@media screen and (max-width:1080px){
+ .legend-list{grid-template-columns:repeat(2,minmax(0,1fr));margin:0 12px;gap:13px 20px}
+ #closeLegend{display:block;color:var(--green);margin:0 12px 12px auto;font-size:12px}
+}
+@media screen and (max-width:680px){
+ .legend-list{grid-template-columns:minmax(0,1fr)}
+ #visualLegend strong{margin-left:auto}
+ #visualLegend summary{gap:7px 12px}
+ #visualLegend summary b{order:1;flex-basis:100%;margin:0}
+}
+@media print{
+ #visualLegend strong,#closeLegend{display:none}
+ .legend-list{gap:8px 14px;margin:0 10px}
+ .legend-list dd{font-size:10px}
+}
 @media(max-width:1100px){
  .tools,.below{padding:10px 12px}.line{padding:0 12px}.group,.legend{padding-inline:12px}
  .chart{--cols:182px minmax(0,1fr) 91px 91px 66px}.track small{font-size:11px}

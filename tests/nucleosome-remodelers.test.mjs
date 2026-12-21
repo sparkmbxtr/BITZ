@@ -28,6 +28,15 @@ test("Remodelers is a protected tab with a fixed return path, including a direct
   assert.match(html,/data-v="hs".*Human/);
   assert.doesNotMatch(html,/include ct series|includect|id="ct"|\$\("ct"\)/i);
   assert.match(html,/id="enzymes"/);
+  assert.match(html,/<details id="visualLegend">/);
+  const items=html.match(/<dl class="legend-list">([\s\S]*?)<\/dl>/)[1];
+  assert.equal((items.match(/<dt>/g)||[]).length,9);
+  for(const label of ["Chromosome","Blue gene bars","Pale green band","Green circle",
+    "Red-orange square","Ticks and arrows","Signed gap","Zoom and click","Row filters"]){
+    assert.ok(items.includes(label+"</dt>"));
+  }
+  for(const id of ["keyChr","keyGenes","keyBand","keyGaps","keyRows"])
+    assert.ok(items.includes('id="'+id+'"'));
   for(const view of [locked,html,await (await route("/")).text(),await (await route("/",{headers})).text()]){
     assert.ok(view.includes('<div class="brand"><span>SPARK PHILIPP BMC</span>'));
     assert.ok(view.includes('<span class="header-note">PLAYSPACE : EXPLORATORY VISUALIZATION</span>'));

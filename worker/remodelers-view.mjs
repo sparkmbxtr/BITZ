@@ -103,6 +103,9 @@ export async function startExplorer(makeModel,readDNA) {
     function ruler(){
       let z="", n=0;
       const list=genes[c].filter(g=>g[1]>=view.start&&g[0]<=view.end);
+      const atBase=list.filter(g=>g[0]<=p&&p<=g[1]).map(g=>g[4]);
+      $("keyGenes").textContent=atBase.length ? "At "+fmt(p)+" · "+atBase.join(", ")+"."
+        : "Base "+fmt(p)+" lies between annotated genes.";
       const a=point(view.start),b=point(view.end);
       z+=text(Math.max(0,a-1),12,fmt(view.start),"","start")+text(Math.min(width,b+1),12,fmt(view.end),"","end");
       if(width>215 && point(p)>75&&width-point(p)>75)z+=text(point(p),12,fmt(p),"selected");
@@ -159,6 +162,28 @@ export async function startExplorer(makeModel,readDNA) {
         '<div class="graph" title="Click a position to centre the view">'+graph(t)+'</div><span class="teal">'+spot(t.d)+'</span><span class="orange">'+spot(t.m)+'</span>'+
         '<span class="delta '+(t.delta!==null&&Math.abs(t.delta)<=5?'close':'')+'" title="'+control(t)+'">'+sign(t.delta)+'</span></div>';
     }
+    function updateLegend(selectedCount,availableCount,withGap,near) {
+      $("keyChr").textContent=chr(c);
+      const lo=Math.max(1,p-73),hi=Math.min(lengths[c],p+73);
+      const first=Math.max(lo,view.start),last=Math.min(hi,view.end);
+      const clipped=first!==p-73 || last!==p+73;
+      $("keyBand").textContent=(clipped?"Visible portion":"Band")+" · "+fmt(first)+"–"+fmt(last)+
+        " ("+fmt(last-first+1)+" bp).";
+      $("keyGaps").textContent=withGap ? near+" of "+withGap+" evaluated pairs meet this cutoff."
+        : "No paired gaps in this view.";
+      $("keyRows").textContent="Conditions · "+selectedCount+" of "+availableCount+
+        " selected. "+shown.length+(shown.length===1?" row shown.":" rows shown.");
+    }
+    const key=$("visualLegend"), keySummary=key.querySelector("summary");
+    key.ontoggle=()=>{
+      if(key.open && keySummary.getBoundingClientRect().top<key.closest(".desk").getBoundingClientRect().top)
+        keySummary.scrollIntoView({block:"start"});
+    };
+    $("closeLegend").onclick=()=>{
+      key.open=false;
+      keySummary.focus({preventScroll:true});
+      keySummary.scrollIntoView({block:"start"});
+    };
     function render() {
       view=bounds(c,p,+$("zoom").value);
       width=Math.max(50,$("axis").clientWidth);
@@ -185,8 +210,10 @@ export async function startExplorer(makeModel,readDNA) {
       shown=rows.map(t=>pair(t,c,p)).filter(compare);
       if(!shown.some(r=>r.i===selected))selected=shown[0]?.i??null;
       const paired=shown.filter(t=>t.delta!==null);
+      const near=paired.filter(t=>Math.abs(t.delta)<=5).length;
+      updateLegend(rows.length,available.length,paired.length,near);
       $("counts").textContent=shown.length+" rows  ·  "+(paired.length ?
-        paired.filter(t=>Math.abs(t.delta)<=5).length+" of "+paired.length+" pairs ≤5 bp" :
+        near+" of "+paired.length+" pairs ≤5 bp" :
         c==="Mito"?"No chrM mock calls":"No paired gaps");
       $("save").disabled=!shown.length;$("print").disabled=false;
       overview();ruler();

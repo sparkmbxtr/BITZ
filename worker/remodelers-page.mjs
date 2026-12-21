@@ -45,7 +45,20 @@ ${workspaceNavigation("remodelers")}</header>
 <div id="choices"></div></div></div>
 <div class="chart">
 <div class="frozen">
-<div class="legend"><span><i></i>Remodeler</span><span class="orange"><i></i>Mock</span><span class="quiet">Faint ticks show other calls</span><b>Δ bp = mock − remodeler</b></div>
+<details id="visualLegend">
+<summary class="legend"><span><i></i>Remodeler</span><span class="orange"><i></i>Mock</span><span class="quiet">Faint ticks show other calls</span><b>Δ bp = mock − remodeler</b><strong>Visual legend</strong></summary>
+<dl class="legend-list">
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect class="bar" y="7" width="32" height="5" rx="2"/><path d="M5 4v11M26 4v11" stroke="#207dbe" stroke-width="2"/><rect class="region" x="11" y="2" width="9" height="15"/><path d="M15 0v19" stroke="#994014" stroke-width="2"/></svg>Chromosome</dt><dd>The grey strip spans <b id="keyChr"></b>. Blue ticks mark loci with atlas pages, grey ticks other loci. Orange marks the window and the dark line marks the selected base.</dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><path class="forward" d="M0 1h25v7H0z"/><path class="reverse" d="M8 11h24v7H8z"/><path stroke="white" fill="none" stroke-width="1.5" d="M19 2l3 2.5L19 7m-5 5l-3 2.5 3 2.5"/></svg>Blue gene bars</dt><dd>Bars show annotated yeast genes within the window. Upper dark blue reads right (›), lower light blue reads left (‹). <b id="keyGenes"></b></dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect x="1" y="1" width="30" height="17" fill="#cbe9e9"/><path d="M16 1v17" stroke="#00695d" stroke-width="2"/></svg>Pale green band</dt><dd>The <b>147 bp</b> guide spans 73 bases on either side of the selected base plus the base itself. It stays fixed across rows. <b id="keyBand"></b></dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><circle class="active" cx="16" cy="9.5" r="6.8"/></svg>Green circle</dt><dd>The upper line marks the remodeler dyad nearest the selected base. A dyad is the centre of a nucleosome. Circle size carries no information about signal strength.</dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect class="mock" x="9.5" y="3" width="13" height="13"/></svg>Red-orange square</dt><dd>The lower line marks the assigned mock call nearest <b>that row’s green circle</b>. Mock means incubation without remodeler. Equal distances favour the lower coordinate.</dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><path d="M2 4v10m5-10v10m5-10v10" stroke="#007969" stroke-width="2"/><path class="bridge" d="M17 5l7 10"/><path class="mock" d="M25 9V0l7 4.5Z"/></svg>Ticks and arrows</dt><dd>Faint ticks mark other calls and can merge at wide zoom. Arrows point to off-screen calls. The grey connector joins a pair. It cannot establish movement of one nucleosome.</dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><text x="16" y="16" fill="#a3400b" font-size="17" text-anchor="middle" font-weight="700">Δ</text></svg>Signed gap</dt><dd><b>Δ = mock − remodeler.</b> Negative puts the mock left, positive right. Zero means the same base. Underlining marks |Δ| ≤ 5 bp. <b id="keyGaps"></b></dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect x="5" y="1" width="22" height="17" fill="#cbe9e9"/><path d="M16 0v19" stroke="#00695d" stroke-width="2"/><path d="M1 0v19M31 0v19" class="edge"/></svg>Zoom and click</dt><dd>A 147 bp band looks narrower at 2,000 bp than at 301 bp. Dashed lines mark the proposed 1,500 bp insert edges when visible. Click the plot to recenter or a row label to inspect the pair.</dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><path d="M6 3h20M6 9h20M6 15h20" stroke="#00695d" stroke-width="1.5"/><path d="M12 0v6m8 0v6m-5 0v6" stroke="#00695d" stroke-width="3"/></svg>Row filters</dt><dd><b id="keyRows"></b> Headings group rows by control type. Gap filters use absolute distance. Rows without both calls have no Δ and stay out of the pair count.</dd></div>
+</dl><button id="closeLegend" type="button">Close legend</button>
+</details>
 <div class="line heading"><span>Remodeler <small> / condition</small></span><div id="axis"></div><span class="teal">Dyad</span><span class="orange">Mock</span><span>Δ bp</span></div>
 </div>
 <div id="lanes"></div>
