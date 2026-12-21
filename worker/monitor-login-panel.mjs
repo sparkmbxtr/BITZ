@@ -66,10 +66,12 @@ input{flex:1;min-width:120px;width:100%;font-size:16px}
 <footer>
 <form id="prompt" hidden>
 <label for="pw" id="question">Main password</label>
+<input id="newGuest" type="password" maxlength="256" placeholder="New guest password" aria-label="New guest password" autocomplete="new-password" hidden>
 <div class="buttons"><input id="pw" type="password" maxlength="256" autocomplete="off" placeholder="Main password" required>
 <button id="cancel" type="button">Cancel</button><button id="confirm">End session</button></div>
 </form>
 <div role="status" id="msg"></div>
+<button type="button" id="addGuest" hidden>Add guest password</button>
 <button class="danger right" id="all" type="button">End all other sessions</button>
 </footer></section></dialog>`;
 
@@ -88,12 +90,13 @@ function ownerDialog(markup){
   const add=(parent,tag,text,cls="")=>{
     const el=document.createElement(tag);el.className=cls;el.textContent=text;parent.append(el);return el;
   };
-  let target="",revision=0;
+  let target="",revision=0,canEnroll=false;
   function reset(){
-    target="";$("pw").value="";$("prompt").hidden=true;$("all").hidden=false;$("msg").textContent="";
+    target="";$("pw").value="";$("newGuest").value="";$("newGuest").required=false;$("newGuest").hidden=true;
+    $("addGuest").hidden=!canEnroll;$("prompt").hidden=true;$("all").hidden=false;$("msg").textContent="";
   }
   function ask(value,description){
-    reset();target=value;$("all").hidden=true;
+    reset();target=value;$("addGuest").hidden=true;$("all").hidden=true;
     $("question").textContent=description+" Enter the main password to confirm.";
     $("confirm").textContent=value==="others"?"End all others":"End session";
     $("prompt").hidden=false;$("pw").focus();
@@ -125,7 +128,7 @@ function ownerDialog(markup){
       if(r.status===401 || r.status===403){location.replace(location.pathname);return;}
       if(!r.ok)throw Error();
       const data=await r.json();
-      if(seq===revision){draw(data.rows);$("msg").textContent="";}
+      if(seq===revision){canEnroll=data.guestReady===false;$("addGuest").hidden=!canEnroll;draw(data.rows);$("msg").textContent="";}
     }catch{if(seq===revision)$("msg").textContent="Unable to load sessions. Try Refresh.";}
   }
   document.getElementById("show-logins").onclick=()=>{dlg.showModal();load();};
@@ -133,17 +136,24 @@ function ownerDialog(markup){
   $("close").onclick=()=>dlg.close();
   dlg.onclose=()=>{revision++;reset();$("rows").replaceChildren();};
   $("cancel").onclick=reset;
+  $("addGuest").onclick=()=>{
+    ask("add-guest","Create one guest password for all tabs.");
+    $("newGuest").hidden=false;$("newGuest").required=true;
+    $("confirm").textContent="Save guest password";$("newGuest").focus();
+  };
   $("all").onclick=()=>ask("others","End every session except this browser?");
   $("prompt").onsubmit=async e=>{
     e.preventDefault();
     if(!target||$("confirm").disabled)return;
-    const body=JSON.stringify({target,password:$("pw").value});
+    const adding=target==="add-guest";
+    const body=JSON.stringify({target,password:$("pw").value,guest:adding?$("newGuest").value:undefined});
+    $("newGuest").value="";
     $("pw").value="";$("confirm").disabled=true;
     try{
       const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body,cache:"no-store"});
       if(!r.ok){$("msg").textContent=(await r.json()).error||"Try again.";$("pw").focus();return;}
       await load();
-      if(!$("msg").textContent)$("msg").textContent="Access ended.";
+      if(!$("msg").textContent)$("msg").textContent=adding?"Guest access saved.":"Access ended.";
     }catch{$("msg").textContent="Could not confirm. Refresh the list.";}
     finally{$("confirm").disabled=false;}
   };

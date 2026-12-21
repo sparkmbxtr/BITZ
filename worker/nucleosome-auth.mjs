@@ -1,6 +1,6 @@
 import { deviceLabel, trackLogin } from "./monitor-logins.mjs";
 import { passwordVerifierReady, scopedDashboardSession, verifyPassword } from "../lib/dashboard-auth.ts";
-import { ADDITIONAL_ENROLLMENT, verifyExtraMonitorPassword } from "./monitor-extra-password.mjs";
+import { ADDITIONAL_ENROLLMENT, verifyExtraMonitorPassword, guestConfigured, addGuestAccess } from "./monitor-extra-password.mjs";
 
 export const monitorSession = scopedDashboardSession("__Host-spark_nucleosome_week", "spark-nucleosome-week-v1", 7);
 const headers = { "Cache-Control": "no-store, max-age=0", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin" };
@@ -50,18 +50,28 @@ export async function manageLogins(request,env){
     const act=(op,fields={})=>trackLogin(env,{op,digest:self.digest,...fields});
     if(request.method==="GET"){
       const rows=await act("list");
-      return rows ? reply({rows}) : reply({error:"Sign in again."},401);
+      return rows ? reply({rows,guestReady:await guestConfigured(env)}) : reply({error:"Sign in again."},401);
     }
     if(request.method!=="POST")return reply({error:"Method not allowed."},405);
     if(request.headers.get("origin")!==new URL(request.url).origin)return reply({error:"Origin rejected."},403);
     if(request.headers.get("content-type")?.split(";",1)[0]!=="application/json")return reply({error:"JSON required."},415);
     if(!await act("attempt"))return reply({error:"Wait a minute before trying again."},429);
     const body=await readLoginFields(request,"application/json");
-    if(!body || typeof body.target!=="string" || (body.target!=="others" && !/^[a-f0-9-]{36}$/.test(body.target)))
+    if(!body || typeof body.target!=="string" || (!["others","add-guest"].includes(body.target) && !/^[a-f0-9-]{36}$/.test(body.target)))
       return reply({error:"Select a session."},400);
     if(body.target===self.id)return reply({error:"Use Sign out to end this session."},400);
     if(!await verifyMonitorPassword(body.password,configuration(env).hash))
       return reply({error:"Main password not accepted."},403);
+    if(body.target==="add-guest"){
+      if(await guestConfigured(env))return reply({error:"Guest access is already configured."},409);
+      if(typeof body.guest!=="string" || !body.guest.trim() || body.guest.length>256
+        || await verifyMonitorPassword(body.guest,configuration(env).hash)
+        || await verifyExtraMonitorPassword(body.guest,env))
+        return reply({error:"Choose a separate guest password."},400);
+      const current=await monitorIdentity(request,env);
+      if(!current?.owner)return reply({error:"Sign in again."},401);
+      return await addGuestAccess(env,body.guest) ? reply({created:true}) : reply({error:"Guest access was not changed."},409);
+    }
     return await act("end",{target:body.target}) ? reply({ended:true}) : reply({error:"That session is no longer active."},409);
   }catch{return reply({error:"Login records unavailable."},503);}
 }
