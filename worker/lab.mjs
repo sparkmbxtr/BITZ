@@ -1,6 +1,5 @@
 // Only the SPARK host serves these routes. The model never enters the public assets directory.
 import {labTag} from "./lab-policy.mjs";
-import {ADDITIONAL_ENROLLMENT,verifyExtraMonitorPassword} from "./monitor-extra-password.mjs";
 import {verifyMonitorPassword,LAB_RELEASE,readLabStatus,accessLabel,monitorIdentity,loginPage,labSession,monitorSession} from "./nucleosome-auth.mjs";
 import {trackLogin,deviceLabel} from "./monitor-logins.mjs";
 import {withLoginControls} from "./monitor-login-panel.mjs";
@@ -17,12 +16,6 @@ async function identity(request,env){
  const current=await trackLogin(env,{...token,op:"visit",device:deviceLabel(request)});
  return current?.lab?{...current,...token}:null;
 }
-function stopConfigured(env){
- const normalize=value=>value.normalize("NFKC").replace(/[\p{Cf}\p{Z}\s]/gu,"").toLowerCase();
- const secret=env.LAB_STOP_PASSWORD;
- return typeof secret==="string"&&secret.length<=256&&!!normalize(secret)&&
-  normalize(secret)!==normalize(env.LAB_PASSWORD||"")&&secret!==env.DASHBOARD_SESSION_SECRET;
-}
 async function readStopForm(request){
  if(request.headers.get("content-type")?.split(";",1)[0]!=="application/x-www-form-urlencoded")return null;
  if(!request.body)return new URLSearchParams();
@@ -36,27 +29,6 @@ async function readStopForm(request){
  }
  return new URLSearchParams(new TextDecoder().decode(buffer.subarray(0,n)));
 }
-async function viewerStop(request,env,state,self){
- const denied=()=>response("Sperrpasswort nicht akzeptiert.",403);
- if(!self.lab||self.owner||!state.enabled||!stopConfigured(env))return denied();
- const input=(await readStopForm(request))?.get("password");
- if(!input||input.length>256)return denied();
- const hash=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
- const address=request.headers.get("CF-Connecting-IP")||"unknown";
- const bucket=Array.from(await hash(env.DASHBOARD_SESSION_SECRET+"|viewer-stop|"+address)).join("-");
- for(const digest of [bucket,"viewer-stop:"+self.digest]){
-  if(!await trackLogin(env,{op:"lab-limit",digest}))return response("Zu viele Versuche.",429);
- }
- const a=await hash(input),b=await hash(env.LAB_STOP_PASSWORD);
- let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
- if(diff||await verifyMonitorPassword(input,env.NUCLEOSOME_PASSWORD_HASH||env.DASHBOARD_PASSWORD_HASH||"")||
-    await verifyExtraMonitorPassword(input,env)||await verifyExtraMonitorPassword(input,env,ADDITIONAL_ENROLLMENT))return denied();
- const result=await trackLogin(env,{op:"lab-stop",viewerStop:true,digest:self.digest,epoch:state.epoch,tag:await labTag(env)});
- if(!result)return denied();
- return response(null,204,{"Set-Cookie":labSession.expiredCookie()});
-}
-// The installed viewer also posts an empty form to /lab/stop. A first
-// click can only display this prompt, even on an already-open viewer.
 function confirmOwnerAction(op,state,status=200,message=""){
  const stop=op==="lab-stop";
  const title=stop?"Stop lab":"Disable all privileged access";
@@ -120,14 +92,13 @@ export async function routeLab(request,env){
  const page=path==="/lab"||path==="/lab/"||path==="/lab/owner";
  try{
   const post=request.method==="POST";
-  if(post? !["/lab/viewer-stop","/lab/logout","/lab/install","/lab/stop","/lab/disable","/lab/private","/lab/open"].includes(path):!["GET","HEAD"].includes(request.method))return response("Method not allowed",405);
+  if(post? !["/lab/logout","/lab/install","/lab/stop","/lab/disable","/lab/private","/lab/open"].includes(path):!["GET","HEAD"].includes(request.method))return response("Method not allowed",405);
   if(post&&request.headers.get("origin")!==url.origin)return response("Forbidden",403);
   const state=await readLabStatus(env);
   if(page&&!post&&request.headers.get("X-Access-State")==="1")return response(JSON.stringify({label:accessLabel(state)}),200,{"Content-Type":"application/json"});
   const self=await identity(request,env);
   if(!self)return page?response(loginPage(request,true,state)):response("Sign in required",401);
   const store=env.CONTEXT_LOG.getByName("nucleosome-progress");
-  if(post&&path==="/lab/viewer-stop")return await viewerStop(request,env,state,self);
   if(post&&["/lab/stop","/lab/disable","/lab/private","/lab/open"].includes(path)){
    if(!self.owner)return response("Forbidden",403);
    const op="lab-"+path.slice(5);
@@ -145,7 +116,7 @@ export async function routeLab(request,env){
   if(state.mode==="stopped"||(!self.owner&&!state.enabled)){
    return page?response(loginPage(request,true,state,self.owner?'<a href="/lab/owner" style="color:#ade4d7">Admin</a>':"")):response("Access closed.",403);
   }
-  if(path==="/lab/session")return response(JSON.stringify({id:self.id,owner:self.owner,epoch:state.epoch,viewerStop:!!self.lab&&stopConfigured(env)}),200,{"Content-Type":"application/json"});
+  if(path==="/lab/session")return response(JSON.stringify({id:self.id,owner:self.owner,epoch:state.epoch}),200,{"Content-Type":"application/json"});
   if(path==="/lab/live"){
    if(request.headers.get("Origin")!==url.origin||request.headers.get("Upgrade")?.toLowerCase()!=="websocket")return response("Forbidden",403);
    return store.fetch(new Request(url,{headers:{Upgrade:"websocket","X-Lab-Digest":self.digest}}));

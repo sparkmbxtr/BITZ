@@ -1,3 +1,4 @@
+import {labTag} from '../worker/lab-policy.mjs'
 import {testRegistry} from './monitor-registry-fixture.mjs'
 import {routeLab} from '../worker/lab.mjs'
 import {routeMonitorAuth,monitorIdentity,manageLogins} from '../worker/nucleosome-auth.mjs'
@@ -40,7 +41,7 @@ test('Lab guest isolation, owner, installation and revocation',async()=>{
   assert.doesNotMatch(page,/Reset [0-9]|Guest access|UTC|lab\/status|Interactive architectural model/)
  }
  await gate('Restricted')
- const management=/Disable all privileged access|End all other sessions|Reopen for me only/
+ const management=/Disable all privileged access|End all other sessions|Reopen for me only|Sperrpasswort|viewerStop|\/lab\/(?:viewer-stop|stop|disable)/
  for(const path of ["","/owner"])assert.doesNotMatch(await (await lab(path)).text(),management)
  const adminPage=await (await lab('/owner',owner)).text()
  assert.match(adminPage,/action="\/lab\/stop"/)
@@ -101,7 +102,7 @@ test('Lab guest isolation, owner, installation and revocation',async()=>{
  assert.equal((await lab('/model.glb',owner)).status,403)
  assert.equal((await login(guest)).headers.get('set-cookie'),null)
  assert.doesNotMatch(await (await lab('',owner)).text(),management)
- assert.match(await (await lab('/owner',owner)).text(),/Reopen for me only/)
+ assert.match(await (await lab('/owner',owner)).text(),/Reopen for me only|Sperrpasswort|viewerStop|\/lab\/(?:viewer-stop|stop|disable)/)
  assert((await monitorIdentity(req('/',owner),env)).owner)
  assert.equal((await lab('/private',owner,form(0))).status,409)
  assert.equal((await lab('/private',owner,form(1))).status,303)
@@ -139,28 +140,31 @@ test('Lab guest isolation, owner, installation and revocation',async()=>{
  env.LAB_PASSWORD=randomUUID()
  assert.equal((await lab('/open',owner,form(2))).status,303)
  const viewer=session(await login(env.LAB_PASSWORD)),other=session(await login(env.LAB_PASSWORD))
- const key=randomUUID(),keyForm=v=>new URLSearchParams({password:v})
- assert.equal((await lab('/viewer-stop',viewer,keyForm(key))).status,403)
- env.LAB_STOP_PASSWORD=env.LAB_PASSWORD
- assert.equal((await lab('/viewer-stop',viewer,keyForm(env.LAB_PASSWORD))).status,403)
- env.LAB_STOP_PASSWORD=password
- assert.equal((await lab('/viewer-stop',viewer,keyForm(password))).status,403)
- env.LAB_STOP_PASSWORD=key
- assert.equal((await lab('/stop',owner,confirm(2,key))).status,403)
- assert.equal((await lab('/disable',owner,confirm(2,key))).status,403)
- assert.equal((await login(key)).headers.get('set-cookie'),null)
- assert.equal((await lab('/viewer-stop',viewer,keyForm(key),'https://wrong.test')).status,403)
- assert.equal((await lab('/viewer-stop','',keyForm(key))).status,401)
- assert.equal((await lab('/viewer-stop',viewer,keyForm(randomUUID()))).status,403)
- assert.equal((await lab('/session',other)).status,200)
- assert.equal((await lab('/viewer-stop',viewer,keyForm(key))).status,204)
+ // A stale viewer or legacy secret cannot grant shutdown rights.
+ env.LAB_STOP_PASSWORD=randomUUID()
+ const info=await (await lab('/session',viewer)).json()
+ assert.equal('viewerStop' in info,false)
+ assert.equal(info.owner,false)
+ assert.equal((await lab('/viewer-stop',viewer,confirm(2,env.LAB_STOP_PASSWORD))).status,405)
+ for(const path of ['/stop','/disable']){
+  assert.equal((await lab(path,viewer,confirm(2))).status,403)
+  assert.equal((await lab(path,owner,confirm(2,env.LAB_STOP_PASSWORD))).status,403)
+ }
+ const {digest}=env.MONITOR_LOGINS.db.prepare('SELECT digest FROM monitor_sessions WHERE id=?').get(info.id)
+ const tag=await labTag(env)
+ for(const op of ['lab-stop','lab-disable']){
+  assert.equal(await env.MONITOR_LOGINS.monitorLoginEvent({op,viewerStop:true,digest,epoch:2,tag}),null)
+ }
+ for(const who of [viewer,other])assert.equal((await lab('/session',who)).status,200)
+ await gate('Restricted')
+ assert.equal((await lab('/stop',owner,confirm(2))).status,303)
  for(const who of [viewer,other])assert.equal((await lab('/session',who)).status,401)
  assert.equal((await lab('/session',owner)).status,403)
- assert.equal((await lab('/private',viewer,keyForm(key))).status,401)
+ assert.equal((await lab('/private',viewer,form(3))).status,401)
  assert.equal((await lab('/private',owner,form(3))).status,303)
  assert.equal((await lab('/open',owner,form(3))).status,409)
  await gate('PAGE REMOVED')
- for(let i=0;i<6;i++)assert.equal((await lab('/stop',owner,confirm(3,randomUUID()))).status,403)
+ for(let i=0;i<8;i++)assert.equal((await lab('/stop',owner,confirm(3,randomUUID()))).status,403)
  assert.equal((await lab('/disable',owner,confirm(3))).status,429)
  assert.equal((await lab('/session',owner)).status,200)
  for(let i=0;i<8;i++)await login(randomUUID())

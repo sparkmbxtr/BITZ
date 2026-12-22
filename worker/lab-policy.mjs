@@ -17,12 +17,9 @@ export function labPolicy(sql,event,now=Date.now()){
   run("INSERT OR IGNORE INTO lab_credential_tags VALUES(?,0)",tag);
   return true;
  }
- // Only the server-side viewer password handler can set viewerStop. Recheck
- // the active row and generation inside the transaction that closes the lab.
+ // Recheck the active owner session in the same transaction as the access change.
  const actor=first("SELECT kind FROM monitor_sessions WHERE digest=? AND ended IS NULL AND expires>?",event.digest,now);
- if(event.viewerStop){
-  if(op!=="lab-stop"||actor?.kind!=="lab"||current.mode!=="open"||event.epoch!==current.epoch||!valid||retired)return null;
- }else if(actor?.kind!=="main")return null;
+ if(actor?.kind!=="main")return null;
  if(op==="lab-stop"||op==="lab-disable"){
   if(event.epoch!==current.epoch||current.mode==="stopped")return null;
   if(op==="lab-disable"&&current.mode!=="open")return null;

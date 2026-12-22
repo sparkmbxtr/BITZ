@@ -80,8 +80,8 @@ export async function manageLogins(request,env){
   }catch{return reply({error:"Login records unavailable."},503);}
 }
 
-export const LAB_RELEASE="78c58c46906e81283d1a3e333a11a2722bc74b9cb51af01a12c4b94870cdd533";
-const PREVIOUS_LAB_RELEASE="4b80f773906571b17872e5b2f7b03b0c42e5ca159e23aa3914924cfdd3849a93";
+export const LAB_RELEASE="4925506d93d4bdc198eaec2c5b4a760c3d90ba061e8b8f041c199b9c94e261c1";
+const PREVIOUS_LAB_RELEASE="78c58c46906e81283d1a3e333a11a2722bc74b9cb51af01a12c4b94870cdd533";
 // Keep the installed version available while the owner uploads the updated private viewer.
 async function installedLab(env){
   const store=env.CONTEXT_LOG?.getByName("nucleosome-progress");
