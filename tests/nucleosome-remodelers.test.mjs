@@ -197,3 +197,19 @@ test("histone scope keeps all six Ct tracks together without inferring an 8 h mo
     assert.ok(rows.every(t=>!hist||hist===t.histone));
   }
 });
+
+test("per-enzyme scoring respects chosen rows, assigned controls, ranking and ties",()=>{
+  const tracks=fixtureTracks();
+  const {catalog,leaders,scan,rankHits,reverseScan,checkOrder}=dyadModel({tracks,lengths:{I:800}});
+  const selection=catalog.slice(0,2);
+  tracks[0].coords.I=[100,200,300];tracks[1].coords.I=[100,202,302];
+  tracks[6].coords.I=[100,215,315];tracks[7].coords.I=[100,222,322];
+  const options={selection,mode:"all",span:5,shared:false,filter:"",rank:"far"};
+  assert.deepEqual(leaders(5,true,"dm",options)[0].best.map(h=>h.p),[200,300]);
+  assert.deepEqual(leaders(5,true,"dm",{...options,rank:"near"})[0].best.map(h=>h.p),[100]);
+  const check=reverseScan(selection,options);
+  const ranked=rankHits(scan(selection,"","all",5).hits,"far",true);
+  assert.equal(checkOrder(check,ranked,"far",true),true);
+  ranked[0].rank=3;
+  assert.equal(checkOrder(check,ranked,"far",true),false);
+});

@@ -39,6 +39,8 @@ export function describe(l:Locus,rows:Row[]) {
   const defined=gaps.filter((x):x is number=>x!=null);
   const radius=yeast.length===4 && yeast.every(t=>t.d!==null)?Math.max(...yeast.map(t=>Math.abs(t.d!-l.p))):null;
   return {l,rows,four,ct,yeast,chd,radius,span4:extent(four.map(t=>t.d)),span6:extent(ct.map(t=>t.d)),
+    centre6:ct.length===6&&ct.every(t=>t.d!==null)?ct.map(t=>t.d!).sort((a,b)=>a-b)[2]:null,
+    maxGap:defined.length===4?Math.max(...defined):null,
     chdSpan:extent(chd.map(t=>t.d)),minGap:defined.length===4?Math.min(...defined):null,
     near:defined.filter(g=>g<=5).length,paired:defined.length};
 }
@@ -48,6 +50,22 @@ export function screen(all:Evidence[],tol:number,include8:boolean) {
     const s=include8?span6:span4;
     return l.span!==null && s!==null && s<=tol;
   });
+}
+// Full-coverage Ct screen. Use competition ranks and keep incomplete mock sets unscored.
+export function ctRanks(list:Evidence[],six:boolean){
+  const span=(r:Evidence)=>(six?r.span6:r.span4)!;
+  const ranks=new Map(list.map(r=>[r,[0,0,0]]));
+  const keys=[()=>0,(r:Evidence)=>-r.minGap!,(r:Evidence)=>r.maxGap!];
+  keys.forEach((value,k)=>{
+    const rows=list.filter(r=>!k||r.paired===4);
+    rows.sort((a,b)=>value(a)-value(b)||span(a)-span(b));
+    let rank=0;
+    rows.forEach((r,i)=>{
+      if(!i||value(rows[i-1])!==value(r)||span(rows[i-1])!==span(r))rank=i+1;
+      ranks.get(r)![k]=rank;
+    });
+  });
+  return ranks;
 }
 export function model(data:Atlas){
   if(data.v!==1||data.tracks.length!==36||!data.loci.length)throw Error("Unsupported track inventory");

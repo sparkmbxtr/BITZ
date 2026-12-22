@@ -71,3 +71,11 @@ test("a dyad outside a feature can have a core inside it and motif starts are on
   assert.equal(overlap(g,100,73).length,1);
   assert.deepEqual(sites("AGAATTCGAATTC").find(t=>t.enzyme==="EcoRI").starts,[2,8]);
 });
+
+import { ctRanks } from "../worker/endeavors/analysis.ts";
+test("Ct screen re-ranks after filtering and gives no mock rank for incomplete pairs",()=>{
+  const point=(span4,minGap,maxGap,paired=4)=>({span4,span6:5,minGap,maxGap,paired});
+  const a=point(3,10,26),b=point(2,0,3),c=point(2,0,3),d=point(4,null,null,3);
+  assert.deepEqual([...ctRanks([a,b,c,d],false).values()],[[3,1,3],[1,2,1],[1,2,1],[4,0,0]]);
+  assert.deepEqual([...ctRanks([a,c],true).values()],[[1,1,2],[1,2,1]]);
+});

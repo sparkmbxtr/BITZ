@@ -188,3 +188,8 @@ body[data-workspace="endeavors"]>#chromatin-lab{display:block;overflow:auto;padd
   .pair-numbers b{font-size:15px}
   .pairs>div{font-size:12px}
 }
+
+.lab-body .ct-ranks table{width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lab-body .ct-ranks td,.lab-body .ct-ranks th{padding:9px 7px}
+.lab-body .ct-ranks .sorted{color:#8ce4d0;background:#183338;font-weight:650}
+.lab-body .ct-ranks tr.chosen .sorted{background:#264951}

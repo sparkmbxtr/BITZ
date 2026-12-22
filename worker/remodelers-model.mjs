@@ -149,16 +149,89 @@ export function dyadModel(data) {
     });
     return hits;
   }
-  function leaders(span,distinct=true,histone=""){
-    const scope=catalog.filter(t=>!histone||t.histone===histone);
+  function leaders(span,distinct=true,histone="",options={}){
+    const {selection=catalog,filter="",mode="overlap",rank="span",shared=false,ctSubset=null}=options;
+    const scope=selection.filter(t=>!histone||t.histone===histone);
     return [...new Set(scope.map(t=>t.name))].map(enzyme=>{
-      const rows=scope.filter(t=>t.name===enzyme);
-      const ranked=rankHits(scan(rows,"","overlap",span).hits,"span",distinct);
-      const best=ranked.filter(h=>h.rank===1);
-      return {enzyme,rows,best};
+      const group=scope.filter(t=>t.name===enzyme);
+      const {scope:rows,hits}=scan(group,filter,mode,span,mode==="ct"?ctSubset:null,shared);
+      const ranked=rankHits(hits.filter(h=>rank==="span"||h.paired),rank,distinct);
+      return {enzyme,rows,best:ranked.filter(h=>h.rank===1)};
     });
   }
-  return {catalog,lower,nearest,pair,bounds,scan,rankHits,leaders};
+  // Check the active selection independently, scanning from the right and assigning
+  // ranks by score buckets. Never reuse the forward scan's event or rank objects.
+  function reverseScan(selected,{filter,shared,mode,span,keep}){
+    const gapFilter=filter==="near"||filter==="far";
+    const rows=selected.filter(t=>!filter||(gapFilter?t.mock!==null&&(shared||t.pairing==="matched"):t.pairing===filter));
+    const types=new Set(rows.map(t=>t.name)),out=[];
+    for(const c of Object.keys(lengths)){
+      const events=[];
+      for(const row of rows){
+        const ms=row.mock!==null&&(shared||row.pairing==="matched")?T[row.mock].coords[c]||[]:[];
+        let k=0;
+        for(const d of T[row.i].coords[c]||[]){
+          while(k+1<ms.length&&2*d>ms[k]+ms[k+1])k++;
+          const g=ms.length?Math.abs(ms[k]-d):null;
+          if(gapFilter&&(g===null||(g<=5)!==(filter==="near")))continue;
+          events.push({row,d,g});
+        }
+      }
+      events.sort((a,b)=>a.d-b.d);
+      for(let j=events.length-1;j>=0;){
+        const end=events[j].d;
+        let i=j;
+        while(i>0&&end-events[i-1].d<=span)i--;
+        const start=events[i].d,n=j-i+1;
+        const full=mode==="all"||mode==="ct";
+        if((!events[j+1]||events[j+1].d-start>span)&&
+           (!full||n===rows.length)&&(mode!=="overlap"||n>=Math.min(2,rows.length))){
+          const block=events.slice(i,j+1);
+          const gaps=block.flatMap(t=>t.g===null?[]:[t.g]);
+          const lo=gaps.length?Math.min(...gaps):null,hi=gaps.length?Math.max(...gaps):null;
+          const allTypes=mode!=="each"||new Set(block.map(t=>t.row.name)).size===types.size;
+          const pass=mode!=="ct"||!keep||(keep==="far"?gaps.length===4&&lo>5:lo!==null&&lo<=5);
+          if(allTypes&&pass){
+            const p=mode==="ct"?block.filter(t=>t.row.i<4)[1].d:events[(i+j)>>1].d;
+            out.push({c,start,end,p,n,span:end-start,mask:block.reduce((m,t)=>m|t.row.bit,0),lo,hi,paired:gaps.length});
+          }
+        }
+        do{j--}while(j>=0&&events[j].d===end);
+      }
+    }
+    // Preserve chromosome order and use increasing starts within each chromosome.
+    const order=Object.keys(lengths);
+    return out.sort((x,y)=>order.indexOf(x.c)-order.indexOf(y.c)||x.p-y.p||x.start-y.start);
+  }
+  function checkOrder(out,ranked,metric,distinct){
+    const bins=new Map(),used=new Map();
+    for(const h of out){
+      if(metric!=="span"&&!h.paired)continue;
+      const score=[-h.n,metric==="span"?0:-h.paired,metric==="far"?-h.lo:metric==="near"?h.hi:0,h.span];
+      const key=score.join("/");
+      if(!bins.has(key))bins.set(key,{score,values:[]});
+      bins.get(key).values.push(h);
+    }
+    let count=0;
+    for(const {values} of [...bins.values()].sort(({score:a},{score:b})=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]||a[3]-b[3])){
+      const expected=count+1;
+      for(const v of values){
+        if(distinct){
+          if(!used.has(v.c))used.set(v.c,new Set());
+          const taken=used.get(v.c);
+          // Both endpoints are inclusive. Check containment in either direction.
+          let skip=false;
+          for(let d=v.end;d>=v.start;d--)if(taken.has(d)){skip=true;break;}
+          if(skip)continue;
+          for(let d=v.end;d>=v.start;d--)taken.add(d);
+        }
+        const h=ranked[count++];
+        if(!h||h.rank!==expected||Object.keys(v).some(k=>v[k]!==h[k]))return false;
+      }
+    }
+    return count===ranked.length;
+  }
+  return {catalog,lower,nearest,pair,bounds,scan,rankHits,leaders,reverseScan,checkOrder};
 }
 
 // Decode the pinned UCSC sacCer3.2bit file. Its index contains 17 chromosomes with no N blocks.

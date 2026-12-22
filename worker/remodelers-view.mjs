@@ -20,7 +20,7 @@ export async function startExplorer(makeModel,readDNA) {
     display(data);
   }
   function display(data) {
-    const {catalog,lower,nearest,pair,bounds,scan,rankHits,leaders}=makeModel(data);
+    const {catalog,lower,nearest,pair,bounds,scan,rankHits,leaders,reverseScan,checkOrder}=makeModel(data);
     const {genes,tracks,lengths,loci}=data;
     const sheets=loci.filter(l=>l.page).sort((a,b)=>a.page-b.page);
     const atlas=[...sheets,...loci.filter(l=>!l.page)];
@@ -116,7 +116,7 @@ export async function startExplorer(makeModel,readDNA) {
         "At equal coverage, more evaluated pairs rank first, then "+(crit==="far"?"the largest minimum":"the smallest maximum")+" absolute mock gap, then tighter span. No mock data means no mock rank.";
       const scope=$("matchMode").value;
       const rule=scope==="ct"?"The Ct screen uses the original centres. Only its four 4 h filename matches supply gaps.":
-        scope==="each"?"Each selected remodeler needs at least one eligible condition.":scope==="all"?"Every eligible condition must contribute a dyad.":
+        scope==="each"?"Each remodeler remaining after the row filters must contribute at least one call.":scope==="all"?"Every eligible condition must contribute a dyad.":
         scope==="any"?"Singletons are included.":"Two or more conditions must agree, or one if only one is selected.";
       return (distinct()?"Non-overlapping windows. Keep the highest-ranked interval first and skip windows sharing any of its bases. ":"All windows. Overlapping windows can share calls and even the same centre. ")+rule+" "+(scope==="ct"?"":$("evidence").value==="shared"?"Shared mocks count provisionally. ":"Only 4 h filename matches supply mock gaps. ")+"More contributing conditions rank first. "+ordering+" Equal results share a global rank and colour. Coverage measures agreement across conditions. Multiple conditions may share a preparation.";
     }
@@ -161,7 +161,7 @@ export async function startExplorer(makeModel,readDNA) {
         }
         mapped=rankHits(allWindows.filter(h=>rank==="span"||h.paired>0),rank,distinct());
         firstCount=mapped.filter(h=>h.rank===1).length;
-        rankCache=key;byChrom={};chosenHit=null;paintedChrom="";
+        matchPage=0;rankCache=key;byChrom={};chosenHit=null;paintedChrom="";
         for(const k of Object.keys(lengths))byChrom[k]=[];
         for(const h of mapped)byChrom[h.c].push(h);
         for(const item of $("chrom").options)item.textContent=chr(item.value)+" · "+fmt(byChrom[item.value].length);
@@ -188,8 +188,13 @@ export async function startExplorer(makeModel,readDNA) {
         (currentHit?"":" · Viewing centre retained")+
         (sources.length>1?" · Mixed histones. Positional agreement alone cannot establish enzyme specificity.":sources.length?" · "+sources[0]+" histones":"");
       $("genomeBest").hidden=!mapped.length;
-      $("genomeBest").textContent=mapped.length?"Go to genome #1 · "+hitLabel(mapped[0]):"";
+      const excluded=[...new Set(rows.map(t=>t.name))].filter(n=>!activeNames.includes(n));
+      if(excluded.length)$("rankStatus").textContent+=" · Excluded by filters: "+excluded.join(", ");
+      $("rankStatus").textContent+=" · Viewing "+(atlasNames.get(c+"_"+p)||label(c,p))+(currentHit?" · #"+fmt(currentHit.rank):" · outside the ranked centres");
+      $("genomeBest").textContent=!mapped.length?"":firstCount===1?"Go to genome #1 · "+hitLabel(mapped[0]):
+        firstCount===2?"Two tied at #1 · "+mapped.slice(0,2).map(hitLabel).join(" / "):fmt(firstCount)+" tied at #1 · View ranked list";
       showLeaders();
+      if($("audit").open)showAudit(rows,{filter,mode,span,shared,keep:$("keep").value},scanKey+"|"+distinct());
       $("evidenceNote").textContent=ct?"Ct screen · "+$("screenSet").selectedOptions[0].textContent+" · "+$("keep").selectedOptions[0].textContent:
         (rank!=="span"||gapFilter?source+" ":"")+brief+" · "+$("matchMode").selectedOptions[0].textContent;
       if(paintedChrom!==c){matchPage=0;paintedChrom=c;}
@@ -198,18 +203,20 @@ export async function startExplorer(makeModel,readDNA) {
     let allWindows=[],soloKey="",soloData=[],firstCount=0;
     function showLeaders(){
       if($("soloBox").hidden)return;
-      const limit=+$("matchSpan").value,key=limit+"|"+distinct()+"|"+hist;
+      const limit=+$("matchSpan").value,key=rankCache;
       if(key===soloKey)return;
-      soloKey=key;soloData=leaders(limit,distinct(),hist);
-      $("soloRule").textContent="Each enzyme is scored separately. "+(hist?soloData[0].rows[0].histoneName+" histones only. ":"All histone sources pooled. Compare locations only. ")+"At least two calls, full span ≤"+limit+" bp. Most conditions first, then tightest span. "+
-        (distinct()?"Non-overlapping windows. ":"All windows, including overlaps. ")+
-        "Other filters and mock distances are excluded. Equal scores share rank 1. Select a position to see its complete ranking.";
+      const selection=catalog.filter(t=>inGroup(t)&&chosen.has(t.i));
+      soloKey=key;soloData=leaders(limit,distinct(),hist,{selection,filter:$("filter").value,mode:$("matchMode").value,
+        rank:$("rankBy").value,shared:$("evidence").value==="shared",ctSubset});
+      $("soloRule").textContent="Selected conditions only · "+$("rankBy").selectedOptions[0].textContent+" · "+$("matchMode").selectedOptions[0].textContent+
+        " · ≤"+limit+" bp. "+rankingRules()+" Open a leader to see all ties for that enzyme.";
       $("soloRows").innerHTML=soloData.map(({enzyme,rows,best},i)=>{
         const h=best[0];
         return '<tr><td><strong>'+esc(enzyme)+'</strong><br>'+esc(histones(rows).join(' / '))+'</td>'+(h?
-          '<td><button class="hitLink" data-solo="'+i+'">'+esc(hitLabel(h))+'</button></td><td>'+h.n+'/'+rows.length+'</td><td>'+h.span+' bp</td><td>'+fmt(best.length)+'</td>':
-          '<td colspan="4">No overlapping calls</td>')+'</tr>';
-      }).join("");
+          '<td>'+best.slice(0,2).map((v,j)=>'<button class="hitLink" data-solo="'+i+'" data-tied="'+j+'">'+esc(hitLabel(v))+'</button>').join("<br>")+
+          (best.length>2?"<br>+"+fmt(best.length-2)+" more tied":"")+'</td><td>'+h.n+'/'+rows.length+'</td><td>'+h.span+' bp</td><td>'+fmt(best.length)+'</td>':
+          '<td colspan="4">'+(!rows.length?"No eligible conditions":$("rankBy").value!=="span"?"No qualifying window with a scored mock":"No qualifying window")+'</td>')+'</tr>';
+      }).join("")||'<tr><td colspan="5">Select conditions to compare.</td></tr>';
     }
     function soloOpen(open){
       $("soloBox").hidden=!open;$("soloRanks").setAttribute("aria-expanded",open);
@@ -219,11 +226,10 @@ export async function startExplorer(makeModel,readDNA) {
     $("closeSolo").onclick=()=>soloOpen(false);
     $("soloRows").onclick=ev=>{
       const button=ev.target.closest("[data-solo]");if(!button)return;
-      const {enzyme}=soloData[+button.dataset.solo];
-      leaveCt();enabled=new Set([enzyme]);chosen=new Set(catalog.map(t=>t.i));
-      $("enzymeMode").value="single";$("filter").value="";$("matchMode").value="overlap";
-      $("rankBy").value="span";$("evidence").value="labels";$("hitScope").value="all";
-      soloOpen(false);render();jumpHit(mapped[0]);revealRanks(true);
+      const {enzyme,best}=soloData[+button.dataset.solo],target=best[+button.dataset.tied];
+      enabled=new Set([enzyme]);$("enzymeMode").value="single";$("hitScope").value="all";
+      soloOpen(false);render();
+      jumpHit(mapped.find(h=>h.c===target.c&&h.start===target.start&&h.end===target.end));revealRanks(true);
     };
     $("evidenceHelp").onclick=()=>{$("context").open=true;$("context").scrollIntoView({block:"start"});};
     function drawMatches(w,x){
@@ -278,7 +284,7 @@ export async function startExplorer(makeModel,readDNA) {
     };
     $("bestMatch").onclick=()=>jumpHit(here[0]);
     $("genomeBest").onclick=()=>{
-      jumpHit(mapped[0]);matchPage=0;rankPage();
+      $("hitScope").value="all";if(firstCount===1)jumpHit(mapped[0]);else revealRanks(true);matchPage=0;rankPage();
     };
     for(const [id,d] of [["hitNext",1],["hitPrev",-1]])$(id).onclick=()=>{
       if(!here.length)return;
@@ -287,13 +293,14 @@ export async function startExplorer(makeModel,readDNA) {
       if(!$("rankBox").hidden){matchPage=Math.floor(currentList().indexOf(currentHit)/pageSize);rankPage();}
     };
     $("mapCsv").onclick=()=>{
-      const out=[["genome_rank","chromosome","centre1","start1","end1","span_bp","conditions","eligible","paired_for_rank","min_abs_gap","max_abs_gap","rule","max_span_bp","rank_by","comparison","mock_scope","window_policy","contributing_remodelers","ct_screen_filter","condition_dyad_evidence_mock_file_mock_position_signed_gap_scored","contributing_histones","dna_reference"]];
+      const out=[["genome_rank","chromosome","centre1","start1","end1","span_bp","conditions","eligible","paired_for_rank","min_abs_gap","max_abs_gap","rule","max_span_bp","rank_by","comparison","mock_scope","window_policy","contributing_remodelers","ct_screen_filter","condition_dyad_evidence_mock_file_mock_position_signed_gap_scored","contributing_histones","dna_reference","centre_basis","member_lower_median1","eligible_remodelers"]];
       for(const h of currentList()){
+        const positions=[];
         const members=eligible.filter(t=>contains(h,t)).map(t=>{
-          const row=pair(t,h.c,h.p);
+          const row=pair(t,h.c,h.p);positions.push(row.d);
           return [name(t),row.d,control(t),t.mock===null?"NA":headerName(t.mock),row.m??"NA",row.delta??"NA",useMock(t)&&row.delta!==null?"scored":"excluded"].join(" / ");
         });
-        out.push([h.rank,chr(h.c),h.p,h.start,h.end,h.span,h.n,eligible.length,h.paired,h.lo,h.hi,$("matchMode").value,$("matchSpan").value,$("rankBy").value,$("filter").value||"all",$("evidence").value,distinct()?"non-overlapping":"all windows",enzymesFor(h).join(" / "),$("matchMode").value==="ct"?$("keep").value||"all":"",members.join(" | "),histones(eligible.filter(t=>contains(h,t))).join(" / "),"sacCer3"]);
+        out.push([h.rank,chr(h.c),h.p,h.start,h.end,h.span,h.n,eligible.length,h.paired,h.lo,h.hi,$("matchMode").value,$("matchSpan").value,$("rankBy").value,$("filter").value||"all",$("evidence").value,distinct()?"non-overlapping":"all windows",enzymesFor(h).join(" / "),$("matchMode").value==="ct"?$("keep").value||"all":"",members.join(" | "),histones(eligible.filter(t=>contains(h,t))).join(" / "),"sacCer3",$("matchMode").value==="ct"?"4h anchor":"member lower median",positions.sort((a,b)=>a-b)[(positions.length-1)>>1],[...new Set(eligible.map(t=>t.name))].join(" / ")]);
       }
       save("SPARK_ranked_"+($("hitScope").value==="all"?"all":chr(c))+".csv","\uFEFF"+out.map(r=>r.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(",")).join("\r\n"),"text/csv");
     };
@@ -346,7 +353,7 @@ export async function startExplorer(makeModel,readDNA) {
       $("sensitivity").insertAdjacentHTML("beforeend","<div><b>"+esc(t.condition)+"</b> · "+result+"</div>");
     }
     $("extraCsv").onclick=()=>{
-      const rows=[["hypothetical_only","chromosome","ct_8h_dyad1",headerName(10)+"_dyad1","delta_kpni_bp",headerName(11)+"_dyad1","delta_lowad_bp","classification_changes_at_5bp","ct_histones","dna_reference"],...extra];
+      const rows=[["hypothetical_only","chromosome","ct_8h_dyad1",headerName(10)+"_dyad1","delta_kpni_bp",headerName(11)+"_dyad1","delta_lowad_bp","classification_changes_at_5bp","ct_histones","dna_reference","six_lower_median1","six_minus_anchor_bp","agreement_rank","far_rank","close_rank","tracks","threshold_bp","gap_filter"],...extra];
       save("SPARK_Ct_8h_mock_sensitivity.csv","\uFEFF"+rows.map(r=>r.join(",")).join("\r\n"),"text/csv");
     };
 
@@ -566,7 +573,7 @@ export async function startExplorer(makeModel,readDNA) {
     const screenRows=loci.filter(l=>l.span!==null).map(l=>{
       const six=catalog.slice(0,6).map(t=>pair(t,l.c,l.p));
       const ds=six.map(x=>x.d),gaps=six.slice(0,4).filter(x=>x.delta!==null).map(x=>Math.abs(x.delta));
-      return {...l,six,ds,gaps,span6:Math.max(...ds)-Math.min(...ds),min:gaps.length?Math.min(...gaps):null,k:gaps.filter(d=>d<=5).length};
+      return {...l,six,ds,gaps,median:[...ds].sort((a,b)=>a-b)[2],span6:Math.max(...ds)-Math.min(...ds),min:gaps.length?Math.min(...gaps):null,k:gaps.filter(d=>d<=5).length};
     });
     $("first").textContent=atlas[0].id;$("second").textContent=atlas[1].id;
     $("results").textContent="The four 4 h tracks share "+[2,5,10].map(n=>screenRows.filter(l=>l.span<=n).length+" positions at ≤"+n+" bp").join(", ")+".";
@@ -578,7 +585,7 @@ export async function startExplorer(makeModel,readDNA) {
       $("matchMode").querySelector('[value="ct"]').hidden=false;
       $("matchMode").value="ct";$("matchSpan").value=$("span").value;
       $("pairs").hidden=true;$("choose").setAttribute("aria-expanded","false");
-      ctSubset=latestCt;mapCache="";rankCache="";render();
+      $("hitScope").value="all";ctSubset=latestCt;mapCache="";rankCache="";render();
     }
     $("mapCt").onclick=()=>{
       mapCtResults();$("hitScope").value="all";revealRanks(true);$("explorer").scrollIntoView({block:"start"});
@@ -586,15 +593,23 @@ export async function startExplorer(makeModel,readDNA) {
     function screening() {
       const mode=$("screenSet").value,limit=+$("span").value,filter=$("keep").value;
       const out=screenRows.filter(l=>(mode==="4"?l.span:l.span6)<=limit&&(!filter||(filter==="far"?l.gaps.length===4&&l.min>5:l.min!==null&&l.min<=5)));
+      const hits=scan(catalog.slice(0,+mode),"","ct",limit,out).hits;
+      const scores=out.map(()=>[]);
+      for(const metric of ["span","far","near"]){
+        const ranked=rankHits(hits.map((h,i)=>({...h,i})).filter(h=>metric==="span"||h.paired===4),metric,true);
+        for(const h of ranked)scores[h.i].push(h.rank);
+      }
+      $("anchors").textContent="Ranks in atlas order show agreement / far / close. The centre is the lower middle of the four 4 h calls."+
+        (mode==="6"?" The lower middle of all six differs at "+out.filter(l=>l.median!==l.p).length+" of "+out.length+" loci. Both centres are exported.":"");
       latestCt=out;
       if($("matchMode").value==="ct")mapCtResults();
       $("total").textContent=out.length+" loci";
-      $("targets").innerHTML=opt("","Choose a candidate")+out.map(l=>opt(l.id,l.id+" · "+label(l.c,l.p)+" · min gap "+l.min+" bp")).join("");
+      $("targets").innerHTML=opt("","Choose a candidate")+out.map((l,i)=>opt(l.id,l.id+" · "+scores[i].map(r=>"#"+r).join(" / ")+" · "+label(l.c,l.p)+(mode==="6"?" · six "+fmt(l.median):""))).join("");
       $("targets").disabled=$("screenCSV").disabled=out.length===0;
       $("screenCSV").onclick=()=>{
         const tags=["low50","low100","high50","high100"];
-        const rows=[["id","chr","centre1","start1","end1","4h_span","six_span","min_abs_gap","pairs_le5",...tags.map(t=>"Ct_"+t),"Ct_8h_50","Ct_8h_100",...tags.map(t=>"mock_"+t),...tags.map(t=>"mock_minus_Ct_"+t),"ct_histones","dna_reference"],
-          ...out.map(l=>[l.id,chr(l.c),l.p,l.p-750,l.p+749,l.span,l.span6,l.min,l.k,...l.ds,...l.six.slice(0,4).map(t=>t.m),...l.six.slice(0,4).map(t=>t.delta),"Drosophila","sacCer3"])];
+        const rows=[["id","chr","centre1","start1","end1","4h_span","six_span","min_abs_gap","pairs_le5",...tags.map(t=>"Ct_"+t),"Ct_8h_50","Ct_8h_100",...tags.map(t=>"mock_"+t),...tags.map(t=>"mock_minus_Ct_"+t),"ct_histones","dna_reference","six_lower_median1","six_minus_anchor_bp","agreement_rank","far_rank","close_rank","tracks","threshold_bp","gap_filter"],
+          ...out.map((l,i)=>[l.id,chr(l.c),l.p,l.p-750,l.p+749,l.span,l.span6,l.min,l.k,...l.ds,...l.six.slice(0,4).map(t=>t.m),...l.six.slice(0,4).map(t=>t.delta),"Drosophila","sacCer3",l.median,l.median-l.p,...scores[i],mode,limit,filter||"all"])];
         save("SPARK_Ct_"+mode+"tracks_"+limit+"bp.csv",rows.map(a=>a.join(",")).join("\r\n"),"text/csv");
       };
     }
@@ -680,7 +695,7 @@ export async function startExplorer(makeModel,readDNA) {
     };
     $("reset").onclick=()=>{
       leaveCt();soloOpen(false);$("distinct").value="yes";$("enzymeMode").value="many";$("evidence").value="labels";$("rankBy").value="span";$("matchSpan").value="5";
-      $("matchMode").value="overlap";$("hitScope").value="chr";revealRanks(false);
+      $("matchMode").value="overlap";$("hitScope").value="all";revealRanks(false);
       hist="";$("filter").value="";enabled=null;chosen=new Set(catalog.map(t=>t.i));
       $("pairs").hidden=true;$("choose").setAttribute("aria-expanded","false");render();
     };
@@ -719,8 +734,82 @@ export async function startExplorer(makeModel,readDNA) {
     $("save").onclick=csv;$("print").onclick=()=>window.print();
     window.addEventListener("beforeprint",render);window.addEventListener("afterprint",render);
     new ResizeObserver(()=>{if($("axis").clientWidth!==width)render();}).observe($("axis"));
+    let auditKey="",comparisons=[];
+    const metrics=["span","far","near"];
+    function showAudit(rows,options,key){
+      if(auditKey!==key){
+        const check=reverseScan(rows,options);
+        comparisons=metrics.map(metric=>{
+          const list=rankHits(allWindows.filter(h=>metric==="span"||h.paired).map(h=>({...h})),metric,distinct());
+          return {metric,list,ok:checkOrder(check,list,metric,distinct()),top:list.filter(h=>h.rank===1)};
+        });
+        auditKey=key;
+      }
+      $("scopeNote").textContent=eligible.length+" of "+rows.length+" selected conditions eligible · "+
+        ([...new Set(eligible.map(t=>t.name))].join(", ")||"none")+" · "+$("matchMode").selectedOptions[0].textContent+
+        " · ≤"+options.span+" bp · "+(options.shared?"shared mocks included provisionally":"only 4 h label matches scored")+". More contributing conditions rank first. Mock metrics then favour more scored pairs.";
+      $("metrics").innerHTML=comparisons.map(({metric,list,top},i)=>{
+        const local=list.filter(h=>h.c===c&&h.p===p);
+        const first=top.length>2?fmt(top.length)+" tied for first":top.map(h=>esc(hitLabel(h))).join("<br>")||
+          (i?"No qualifying mock comparison":"No qualifying window");
+        return '<button data-metric="'+metric+'" aria-pressed="'+($("rankBy").value===metric)+'"><b>'+
+          ["Dyad agreement","Far from mock","Close to mock"][i]+' · '+fmt(list.length)+'</b><small>'+
+          ["Smallest span","Largest minimum |Δ|","Smallest maximum |Δ|"][i]+'</small><span>'+
+          (top.length===2?"Tied at #1<br>":top.length===1?"#1 · ":"")+first+'</span><small>Viewing ' +esc(atlasNames.get(c+"_"+p)||label(c,p))+' · '+
+          (local.length?local.map(h=>"#"+fmt(h.rank)).join(", "):"unranked")+'</small></button>';
+      }).join("");
+      const ok=comparisons.every(r=>r.ok);
+      $("crossCheck").dataset.error=String(!ok);
+      $("crossCheck").textContent=ok?"Forward and reverse searches agree · "+fmt(comparisons.reduce((s,r)=>s+r.list.length,0))+" entries across three rankings.":"Rank mismatch. Pause candidate selection and check the active filters.";
+    }
+    $("audit").ontoggle=()=>{if($("audit").open)render();else{auditKey="";comparisons=[];}};
+    $("metrics").onclick=ev=>{
+      const b=ev.target.closest("[data-metric]");if(!b)return;
+      $("rankBy").value=b.dataset.metric;$("hitScope").value="all";render();
+      revealRanks(true);matchPage=0;rankPage();$("rankBox").scrollIntoView({block:"nearest"});
+    };
+    function preset(v){
+      leaveCt();soloOpen(false);revealRanks(false);
+      const n=Number(v);
+      hist=n?"dm":"";enabled=n?new Set([catalog[0].name]):null;
+      chosen=new Set(catalog.filter(t=>!n||t.histone!=="dm"||t.i<n).map(t=>t.i));
+      $("filter").value="";$("enzymeMode").value="many";$("rankBy").value="span";$("matchSpan").value="5";
+      $("hitScope").value="all";$("matchMode").value=n?"all":v;$("evidence").value="labels";$("distinct").value="yes";
+      render();
+    }
+    for(const b of $("audit").querySelectorAll("[data-preset]"))b.onclick=()=>preset(b.dataset.preset);
+    function sensitivity(){
+      if($("dropRows").childElementCount)return;
+      const examples=screenRows.filter(l=>l.span6<=5).sort((a,b)=>b.min-a.min);
+      $("dropHead").innerHTML="<tr><th>Set</th><th>Condition omitted</th><th>Eligible loci</th>"+examples.map(l=>"<th>"+esc(l.id)+"<br>Agreement / Far / Close</th>").join("")+"</tr>";
+      const html=[];
+      for(const n of [4,6]){
+        const group=catalog.slice(0,n);
+        for(const omit of [null,...group]){
+          const rows=group.filter(r=>r!==omit);
+          const {hits}=scan(rows,"","all",5);
+          const scores=examples.map(()=>[]);
+          for(const metric of metrics){
+            const ranked=rankHits(hits.filter(h=>metric==="span"||h.paired),metric,true);
+            examples.forEach((l,i)=>{
+              const ds=rows.map(t=>l.ds[t.i]);
+              const h=ranked.find(h=>h.c===l.c&&h.start===Math.min(...ds)&&h.end===Math.max(...ds));
+              scores[i].push(h?h.rank:"—");
+            });
+          }
+          html.push("<tr><td>"+n+" tracks</td><td>"+(omit?esc(omit.condition):"None")+"</td><td>"+hits.length+"</td>"+scores.map(s=>"<td>"+s.join(" / ")+"</td>").join("")+"</tr>");
+        }
+      }
+      $("dropRows").innerHTML=html.join("");
+    }
+    $("dropout").ontoggle=()=>{if($("dropout").open)sensitivity();};
+    function openAudit(){
+      $("audit").open=true;$("dropout").open=true;preset("4");sensitivity();
+      $("audit").scrollIntoView({block:"start"});
+    }
+    window.addEventListener("hashchange",()=>{if(location.hash==="#audit")openAudit();});
     const requested=loci.find(l=>"#locus="+encodeURIComponent(l.id)===location.hash);
-    if(requested)jump(requested.id);else render();
+    if(location.hash==="#audit")openAudit();else if(requested)jump(requested.id);else render();
     loadRef();
   }
   try {await init();}catch(e) {

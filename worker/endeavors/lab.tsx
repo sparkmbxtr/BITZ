@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ArrowDownToLine, ArrowUpRight, Dna, ScanLine, Rows3, Orbit, Magnet, ClipboardList, ChevronRight } from "lucide-react";
-import { fmt, sign, coord, interval, control, lineName, screen, overlap, loadAtlas, referenceDNA, exportRows, download, sites, gc } from "./analysis";
+import { fmt, sign, coord, interval, control, lineName, screen, ctRanks, overlap, loadAtlas, referenceDNA, exportRows, download, sites, gc } from "./analysis";
 import type { Model, Evidence, Reader, Row } from "./analysis";
 import Structure from "./Structure";
 import Pilot from "./Pilot";
@@ -40,18 +40,19 @@ function Mark({d,x0,width,mock=false}:{d:number|null;x0:number;width:number;mock
   return x<0||x>=100?<i className={"off "+cls} style={x<0?{left:0}:{right:0}}>{x<0?"◂":"▸"}</i>:
   <><i className={"foot "+cls} style={{width:(147/width*100)+"%",left:x+"%"}}/><i className={"pin "+cls} style={{left:x+"%"}}/></>;
 }
-function DyadMap(props:Pick) {
-  const {m,e,row,pick,go}=props;
-  const [width,setWidth]=useState(600);
-  const [group,setGroup]=useState(()=>e.four.concat(e.yeast).includes(row)?"Pilot":row.name);
-  const {l}=e,x0=l.p-width/2;
-  const rows=(key:string)=>key==="Pilot"?[...e.chd,...e.four,...e.yeast.filter(t=>t.name==="Isw2")]:
+function groupRows(e:Evidence,key:string){
+  return key==="Pilot"?[...e.chd,...e.four,...e.yeast.filter(t=>t.name==="Isw2")]:
     key==="All"?e.rows:e.rows.filter(r=>r.name===key);
+}
+function DyadMap(props:Pick&{group:string;setGroup:(k:string)=>void;width:number;setWidth:(n:number)=>void}) {
+  const {m,e,row,pick,go,group,setGroup,width,setWidth}=props;
+  const {l}=e,x0=l.p-width/2;
+  const rows=(key:string)=>groupRows(e,key);
   const list=rows(group);
   const active=list.find(t=>t.i===row.i)??list[0];
   const {d,m:mock,delta}=active;
   const genes=m.data.genes[l.c]||[],inside=overlap(genes,d,0),core=overlap(genes,d,73);
-  const filter=(key:string)=>{setGroup(key);if(!rows(key).some(t=>t.i===row.i))pick(rows(key)[0].i)};
+  const filter=(key:string)=>setGroup(key);
   const dt=d===null?null:d-l.p;
   return <div className="lab-grid">
     <section className="sheet map">
@@ -105,7 +106,10 @@ function CtScreen({m,e,select,go}:Pane){
   const kept=screen(m.all,cut,six);
   const far=kept.filter(r=>r.minGap!==null&&r.minGap>5);
   const nearby=kept.filter(r=>r.near>0);
-  const list=filter==="far"?far:filter==="near"?nearby:kept;
+  const [sort,setSort]=useState(0);
+  const list=[...(filter==="far"?far:filter==="near"?nearby:kept)];
+  const ranks=ctRanks(list,six);
+  if(sort>=0)list.sort((a,b)=>(ranks.get(a)![sort]||Infinity)-(ranks.get(b)![sort]||Infinity));
   const [band,setBand]=useState(10);
   const shared=kept.filter(r=>r.radius!==null&&r.radius<=band);
   return <div className="lab-grid">
@@ -113,24 +117,32 @@ function CtScreen({m,e,select,go}:Pane){
       <div className="spread"><h2>CtINO80ΔN recurrence</h2>
         <div className="btns">
           <select aria-label="Ct tracks" value={six?"6":"4"} onChange={ev=>setSix(ev.target.value==="6")}><option value="4">4 h · four tracks</option><option value="6">4 h + 8 h · six tracks</option></select>
-          <select aria-label="Total span" value={cut} onChange={ev=>setCut(+ev.target.value)}>{[2,5,10].map(v=><option value={v} key={v}>Span ≤ {v} bp</option>)}</select>
+          <select aria-label="Total span" value={cut} onChange={ev=>setCut(+ev.target.value)}>{[0,2,3,5,10].map(v=><option value={v} key={v}>Span ≤ {v} bp</option>)}</select>
+          <select aria-label="Rank Ct loci" value={sort} onChange={ev=>setSort(+ev.target.value)}>
+            <option value="0">Dyad agreement</option><option value="1">Far from mock</option><option value="2">Close to mock</option><option value="-1">Atlas order</option>
+          </select>
         </div></div>
       <p className="intro">Full span = last dyad − first dyad on one chromosome. These are review thresholds across conditions. Independent preparations are still needed to estimate reproducibility.</p>
       <div className="counts">
         {[[kept,"any","Recurrent loci"],[far,"far","All four gaps >5 bp"],[nearby,"near","Any gap ≤5 bp"]].map(([arr,v,desc])=>
         <button key={String(v)} aria-pressed={v===filter} onClick={()=>setFilter(String(v))}><b>{arr.length}</b><span>{String(desc)}</span></button>)}
       </div>
-      <div className="table-box"><table><thead><tr><th>Locus</th><th>sacCer3 centre</th><th>Span</th><th>Min |Δ|</th><th>≤5 bp</th></tr></thead>
+      <p className="intro">IDs are fixed. Ranks use the {list.length} displayed loci. Equal scores share a rank. The 4 h anchor stays fixed when both 8 h conditions are included.</p>
+      <div className="table-box ct-ranks"><table><thead><tr><th>Locus</th><th>4 h anchor</th>{six&&<th>Six-track median¹</th>}<th>Span</th><th>Min |Δ|</th><th>Max |Δ|</th><th>≤5 bp</th>
+        {["Agreement","Far","Close"].map((k,i)=><th key={k} className={sort===i?"sorted":""}>{k}</th>)}</tr></thead>
         <tbody>{list.map(r=><tr key={r.l.id} className={e===r?"chosen":""}>
           <td><button className="inline" onClick={()=>{select(r);go(0)}}>{r.l.id} ↗</button></td>
-          <td>{coord(r.l)}</td><td>{fmt(six?r.span6:r.span4)}</td><td>{fmt(r.minGap)}</td><td>{r.near}/{r.paired}</td>
+          <td>{coord(r.l)}</td>{six&&<td>{fmt(r.centre6)}</td>}<td>{fmt(six?r.span6:r.span4)}</td><td>{fmt(r.minGap)}</td><td>{fmt(r.maxGap)}</td><td>{r.near}/{r.paired}</td>
+          {ranks.get(r)!.map((n,i)=><td key={i} className={sort===i?"sorted":""}>{n?"#"+n:"—"}</td>)}
         </tr>)}</tbody></table>
         {!list.length&&<p>No loci match these settings.</p>}
       </div>
-      <p className="intro">Choose a locus to inspect its map. Span and absolute gaps are in bp. Counts use one BED/RDS pair per condition. A missing mock never counts as a distant mock.</p>
+      <p className="intro">{six&&"¹ Both centres use the lower middle dyad. "}Agreement favours the smallest span. Far favours the largest minimum gap, Close the smallest maximum gap. Ties in gaps favour a smaller span. All distances are in bp. Counts use one BED/RDS pair per condition. A missing mock never counts as a distant mock.</p>
     </section>
     <aside className="stack">
       <section className="sheet pad">
+        <a className="action" href="/remodelers#audit">Check rankings and omit one condition <ArrowUpRight size={16}/></a>
+        <p>At 5 bp, the two six-condition candidates tie for agreement. They differ in distance from mock. Inspect the underlying signal before selecting either for a construct.</p>
         <div className="eyeline">Control assignments</div><h2>Which controls count?</h2>
         <p><strong>All six Ct conditions use Drosophila histones on yeast DNA.</strong> Four 4 h tracks combine low or high assembly labels with 50 or 100 nM. Pair each with the mock carrying the same filename labels. Confirm the sample key and measured assembly before attributing effects to dose or loading.</p>
         <p>Both 8 h tracks can contribute to recurrence. Their assembly and mock assignments are unresolved. The {m.unassigned.length} extra mock files have no confirmed pairing.</p>
@@ -269,8 +281,18 @@ function RecordView({m,e,state,update,select,go}:Pane&{state:RecordState;update:
 function Workspace({m}:{m:Model}) {
   const [view,setView]=useState(0);
   const [e,setEvidence]=useState(m.reference??m.all[0]);
-  const [selected,pick]=useState(e===m.reference?e.chd[0].i:e.four[0].i);
+  const [selected,setSelected]=useState(e===m.reference?e.chd[0].i:e.four[0].i);
   const row=e.rows.find(r=>r.i===selected)!;
+  const [width,setWidth]=useState(600),[group,rememberGroup]=useState("Pilot");
+  function pick(i:number){
+    if(!groupRows(e,group).some(r=>r.i===i))rememberGroup(e.rows.find(t=>t.i===i)!.name);
+    setSelected(i);
+  }
+  function setGroup(key:string){
+    rememberGroup(key);
+    const rows=groupRows(e,key);
+    if(!rows.includes(row))setSelected(rows[0].i);
+  }
   const [records,setRecords]=useState<Record<string,RecordState>>({});
   const [seq,setSeq]=useState<Reader|null>(null),[failed,setFailed]=useState(false),[revision,retry]=useState(0);
   useEffect(()=>{
@@ -284,7 +306,7 @@ function Workspace({m}:{m:Model}) {
   }
   function select(target:Evidence) {
     if(target===e)return;
-    setEvidence(target);pick(target===m.reference?target.chd[0].i:target.four[0].i);
+    setEvidence(target);
   }
   const props={m,e,row,pick,go,select};
   return <div className="lab-body">
@@ -307,8 +329,8 @@ function Workspace({m}:{m:Model}) {
         <span className="meta">{role(m,e)} {e.l.page?" · Atlas p. "+e.l.page:""}</span>
       </div>
     </div>
-    {view===0&&<DyadMap key={e.l.id} {...props}/>}
-    {view===1&&<CtScreen {...props}/>}
+    {view===0&&<DyadMap {...props} {...{width,setWidth,group,setGroup}}/>}
+    <div hidden={view!==1}><CtScreen {...props}/></div>
     {view===2&&<DNA {...props} seq={seq} failed={failed} retry={()=>{setFailed(false);retry(v=>v+1)}}/>}
     {view===3&&<Mechanism {...props}/>}
     {view===4&&<Pilot locusId={e.l.id} onRecord={()=>go(5)}/>}
