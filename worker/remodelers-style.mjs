@@ -24,7 +24,10 @@ input[type=checkbox]{accent-color:var(--green);width:15px;height:15px;flex-shrin
 #query{width:205px}
 #chrom{min-width:100px}
 .grow{flex:1;min-width:185px}
-.quick button{font-family:ui-monospace,monospace;color:#1b555e}
+#locus,#targets{width:100%;text-overflow:ellipsis}
+#locusNote{font-size:12px;line-height:1.5;color:#3b5f6b;margin:3px 0}
+#firstRank{background:#e1f4ef;border-color:#76b9ad;color:#09594e}
+#locusTitle{overflow-wrap:anywhere}
 #error{color:var(--amber)}
 .where{margin:13px 0 0;justify-content:space-between}
 .where strong{font-size:19px;letter-spacing:-.03em}

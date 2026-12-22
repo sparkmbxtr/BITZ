@@ -69,7 +69,13 @@ export function ctRanks(list:Evidence[],six:boolean){
 }
 export function model(data:Atlas){
   if(data.v!==1||data.tracks.length!==36||!data.loci.length)throw Error("Unsupported track inventory");
-  const {catalog,pair}=dyadModel(data);
+  const {catalog,pair,scan,rankHits,annotation,atlasOrder}=dyadModel(data);
+  function rankedGroup(ids:number[],cut:number){
+    const rows=catalog.filter(t=>ids.includes(t.i));
+    const hits=rankHits(scan(rows,"","overlap",cut).hits,"span",true);
+    const {ranked,covering}=atlasOrder(data.loci,hits);
+    return {total:hits.length,covering:covering as Map<string,{rank:number;p:number}>,ranked:ranked as Map<string,{rank:number;n:number;span:number}>};
+  }
   const all=data.loci.map(l=>describe(l,catalog.map((t:Row)=>pair(t,l.c,l.p))));
   const controlIds=new Set(catalog.map((t:Row)=>t.mock).filter((i:number|null)=>i!==null));
   const active=new Set(catalog.map((t:Row)=>t.i));
@@ -82,7 +88,7 @@ export function model(data:Atlas){
   const shared=screen(all,5,false).find(e=>e.radius!==null&&e.radius<=10);
   const examples=[...new Set([reference,separated,close,shared].filter((e):e is Evidence=>!!e))];
   const count=data.tracks.reduce((n,t)=>n+Object.values(t.coords).reduce((a,c)=>a+c.length,0),0);
-  return {data,all,examples,reference,separated,close,shared,count,unassigned,conditions:catalog.length};
+  return {data,all,rankedGroup,annotation,examples,reference,separated,close,shared,count,unassigned,conditions:catalog.length};
 }
 export type Model=ReturnType<typeof model>;
 async function bytes(kind:string,signal:AbortSignal){

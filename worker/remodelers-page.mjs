@@ -26,11 +26,12 @@ ${workspaceNavigation("remodelers")}</header>
 <div class="row">
 <label>Chromosome<select id="chrom"></select></label>
 <form id="search"><label>Gene or position<input id="query" placeholder="Gene or chrIV:500000" autocomplete="off" spellcheck="false"></label><button>Go</button></form>
-<label class="grow">Atlas locus<select id="locus"></select></label>
-<div class="quick"><button id="first">First locus</button><button id="second">Second locus</button><button id="ref">C3</button></div>
+<label class="grow"><span id="locusTitle">Atlas locus</span><select id="locus" aria-label="Atlas locus"></select></label>
+<button id="firstRank" hidden>First ranked result</button>
 </div>
 <p id="error" role="alert" hidden></p>
 <div class="where"><strong id="where" title="Viewing centre. Use Top by remodeler for independent ranks."></strong><span id="extents"></span></div>
+<div id="locusNote"></div>
 <div id="overview" aria-label="Chromosome navigator" role="slider" tabindex="0" aria-valuemin="1"></div>
 <div id="matchTools">
 <div class="matchHead">
@@ -114,10 +115,10 @@ ${workspaceNavigation("remodelers")}</header>
 <div class="row"><label>Ct conditions<select id="screenSet"><option value="4">Four 4 h tracks</option><option value="6">All six tracks</option></select></label>
 <label>Maximum span (bp)<select id="span"><option>0</option><option>2</option><option>3</option><option selected>5</option><option>10</option></select></label>
 <label>Paired mock gaps<select id="keep"><option value="">All candidates</option><option value="near">Any ≤5 bp</option><option value="far">All &gt;5 bp</option></select></label>
-<label class="grow">Atlas order · IDs are not ranks<select id="targets"></select></label><b id="total"></b><button id="screenCSV">Screen CSV</button><button id="mapCt">Map these Ct results</button></div><p id="anchors"></p>
+<label class="grow">Ranked Ct results<select id="targets"></select></label><b id="total"></b><button id="screenCSV">Screen CSV</button><button id="mapCt">Map these Ct results</button></div><p id="anchors"></p>
 </details>
 <details><summary>How to read the comparison</summary>
-<div class="guide"><p><b>Matching locations.</b> The strip uses all selected calls on each chromosome, including loci outside the atlas. A group extends only as far as the maximum span allows, measured from the first to the last dyad. By default, the highest-ranked window is kept first and weaker overlapping windows are skipped. Select All windows in Ranked list to inspect those alternatives. The marker uses the lower middle coordinate. Mapped Ct screen results keep the four-track anchor even when both 8 h tracks are added. If marks coincide at screen resolution, the highest rank appears on top. Open Ranked list to inspect them individually.</p>
+<div class="guide"><p><b>Matching locations.</b> The Atlas locus menu follows Rank by. It lists the leading windows, then remaining ranked atlas centres and unranked bookmarks. Ranks are genome-wide, including when the list is restricted to one chromosome. Only exact centres carry an atlas ID. The strip uses all selected calls on each chromosome, including loci outside the atlas. A group extends only as far as the maximum span allows, measured from the first to the last dyad. By default, the highest-ranked window is kept first and weaker overlapping windows are skipped. Select All windows in Ranked list to inspect those alternatives. The marker uses the lower middle coordinate. Mapped Ct screen results keep the four-track anchor even when both 8 h tracks are added. If marks coincide at screen resolution, the highest rank appears on top. Open Ranked list to inspect them individually.</p>
 <p><b>Evidence.</b> Agreement ranks use genomic dyads across the selected conditions. A shared control is a provisional reference for several tracks. It enters mock-based ranking only when explicitly selected. Unpaired tracks never contribute a mock gap. A large gap may reflect a missing call. Colour shows rank within the selection. It cannot establish statistical confidence or nucleosome movement.</p>
 <p><b>Coordinates.</b> Positions are 1-based on sacCer3. The vertical line marks the selected base. A pale band spans ±73 bp around the viewing centre and dashed boundaries mark the 1,500 bp insert when visible. Blue bars show SGD genes. The reference does not confirm the clone sequence.</p>
 <p><b>Each row has its own reference.</b> Select the remodeler call closest to the chosen base on that chromosome. Find the nearest call in its assigned mock relative to that remodeler dyad. Ties use the lower coordinate. A negative Δ places mock to the left. Arrows mark off-screen calls. Large gaps do not establish movement of the same nucleosome.</p>

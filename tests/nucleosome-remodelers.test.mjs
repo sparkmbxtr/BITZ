@@ -213,3 +213,21 @@ test("per-enzyme scoring respects chosen rows, assigned controls, ranking and ti
   ranked[0].rank=3;
   assert.equal(checkOrder(check,ranked,"far",true),false);
 });
+
+test("atlas menus keep global ties, exact coordinates, alternative windows and unranked bookmarks distinct",()=>{
+  const {atlasOrder,annotation}=dyadModel({tracks:fixtureTracks(),lengths:{I:800,II:800},
+    genes:{I:[[115,150,"+","A","A"],[121,170,"-","B","B"]]}});
+  const loci=[{id:"a",c:"I",p:110,span:null},{id:"b",c:"I",p:120,span:3},
+    {id:"c",c:"II",p:110,span:2},{id:"d",c:"I",p:311,span:1}];
+  const hit=(c,p,rank)=>({c,p,start:p-1,end:p+1,rank});
+  const hits=[hit("II",110,4),hit("I",120,4),hit("I",120,9),hit("I",111,10)];
+  const {ranked,other,covering}=atlasOrder(loci,hits);
+  assert.deepEqual([...ranked.keys()],["c","b"]);
+  assert.equal(ranked.get("b"),hits[1]);
+  assert.deepEqual(other.map(l=>l.id),["a","d"]);
+  assert.equal(covering.get("a"),hits[3]);
+  assert.equal(covering.has("d"),false);
+  assert.match(annotation(loci[0]),/Chd1 reference.*Intergenic.*A and B/);
+  assert.match(annotation(loci[1]),/Drosophila.*lies in A/);
+  assert.deepEqual(atlasOrder(loci,[]).other,loci);
+});

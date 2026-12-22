@@ -20,7 +20,7 @@ export async function startExplorer(makeModel,readDNA) {
     display(data);
   }
   function display(data) {
-    const {catalog,lower,nearest,pair,bounds,scan,rankHits,leaders,reverseScan,checkOrder}=makeModel(data);
+    const {catalog,lower,nearest,pair,bounds,scan,rankHits,leaders,reverseScan,checkOrder,atlasOrder,annotation}=makeModel(data);
     const {genes,tracks,lengths,loci}=data;
     const sheets=loci.filter(l=>l.page).sort((a,b)=>a.page-b.page);
     const atlas=[...sheets,...loci.filter(l=>!l.page)];
@@ -42,9 +42,6 @@ export async function startExplorer(makeModel,readDNA) {
     const f=(min,max,n)=>Math.max(min,Math.min(max,n));
     const opt=(v,s)=>'<option value="'+esc(v)+'">'+esc(s)+'</option>';
     $("chrom").innerHTML=Object.keys(lengths).map(x=>opt(x,chr(x))).join("");
-    $("locus").innerHTML=opt("","Custom position")+'<optgroup label="Atlas · selected candidates + C3">'+
-      atlas.map((l,i)=>(i===sheets.length?'</optgroup><optgroup label="Wider screen · up to 10 bp">':"")+
-        opt(l.id,l.id+" · "+(l.name?l.name+" · ":"")+label(l.c,l.p))).join("")+"</optgroup>";
     $("enzymes").innerHTML=['All',...all].map(n=>'<button data-name="'+n+'" aria-pressed="true">'+n+'</button>').join("");
     $("choices").innerHTML=catalog.map(t=>'<label><input type="checkbox" checked value="'+t.i+'"><span>'+esc(name(t))+'<small>'+control(t)+'</small></span></label>').join("");
     $("inventory").innerHTML=tracks.map((t,i)=>'<div><b>'+fmt(Object.values(t.coords).reduce((n,a)=>n+a.length,0))+' calls</b><code>'+esc(t.path)+'</code><button data-bed="'+i+'">BED</button></div>').join("");
@@ -121,6 +118,55 @@ export async function startExplorer(makeModel,readDNA) {
       return (distinct()?"Non-overlapping windows. Keep the highest-ranked interval first and skip windows sharing any of its bases. ":"All windows. Overlapping windows can share calls and even the same centre. ")+rule+" "+(scope==="ct"?"":$("evidence").value==="shared"?"Shared mocks count provisionally. ":"Only 4 h filename matches supply mock gaps. ")+"More contributing conditions rank first. "+ordering+" Equal results share a global rank and colour. Coverage measures agreement across conditions. Multiple conditions may share a preparation.";
     }
     function currentList(){return $("hitScope").value==="all"?mapped:here;}
+    let menuKey="",menuHits=new Map(),menuStart=0,menuCentre="",menuOrder;
+    const menuSize=100;
+    function atlasMenu(reset=false){
+      const local=$("hitScope").value==="chr",list=currentList(),centre=c+"_"+p;
+      const key=rankCache+"|"+(local?c:"all");
+      if(key!==menuKey||reset){menuStart=0;menuOrder=atlasOrder(atlas,list);}
+      if(key!==menuKey||reset||menuCentre!==centre){
+        menuKey=key;menuCentre=centre;menuHits=new Map();
+        const {ranked,other}=menuOrder;
+        const heading=$("rankBy").selectedOptions[0].textContent;
+        const scope=local?chr(c):"genome";
+        $("locusTitle").textContent="Atlas locus · "+heading+" · "+fmt(list.length)+" results · "+scope;
+        const group=(title,body)=>body?'<optgroup label="'+esc(title)+'">'+body+'</optgroup>':"";
+        const item=h=>{
+          const id=atlasNames.get(h.c+"_"+h.p);
+          const value=id&&ranked.get(id)===h?id:"@"+h.index;
+          menuHits.set(value,h);
+          return opt(value,"#"+fmt(h.rank)+" · "+hitLabel(h)+(distinct()?"":" · "+fmt(h.start)+"–"+fmt(h.end)));
+        };
+        const end=Math.min(menuStart+menuSize,list.length);
+        const page=list.slice(menuStart,end);
+        let html=group("Genome ranks · "+fmt(menuStart+1)+"–"+fmt(end)+" of "+fmt(list.length),page.map(item).join(""));
+        if(menuStart)html+=opt("prev","‹ Previous "+menuSize+" results");
+        if(end<list.length)html+=opt("next","Next "+fmt(Math.min(menuSize,list.length-end))+" results ›");
+        const remaining=[...ranked].filter(([id])=>!menuHits.has(id)).map(([,h])=>item(h)).join("");
+        html+=group("Other ranked atlas centres · genome ranks",remaining);
+        if(currentHit&&!menuHits.has("@"+currentHit.index)&&(!locus||ranked.get(locus.id)!==currentHit))
+          html+=group("Current window",item(currentHit));
+        html+=group("Atlas bookmarks · outside these results",other.map(l=>opt(l.id,"Unranked · "+l.id+" · "+(l.span===null?"Chd1 reference":"Ct")+" · "+l.name+" · "+label(l.c,l.p))).join(""));
+        if(!currentHit&&!locus)html+=opt("","Viewing "+label(c,p)+" · unranked");
+        $("locus").innerHTML=html;
+      }
+      $("locus").value=currentHit&&menuHits.has("@"+currentHit.index)?"@"+currentHit.index:locus?.id||"";
+      $("firstRank").hidden=!list.length||(list[0]===currentHit&&!menuStart);
+      $("firstRank").textContent=list.length&&list[1]?.rank===list[0].rank?"First of tied leaders":"Go to top result";
+      const covering=locus&&menuOrder.covering.get(locus.id);
+      $("locusNote").textContent=(locus?annotation(locus)+" ":"")+
+        (currentHit?"Viewing genome rank #"+fmt(currentHit.rank)+".":covering?"An overlapping window ranks #"+fmt(covering.rank)+" at "+fmt(covering.p)+" ("+sign(covering.p-p)+" bp from this centre).":list.length?"Viewing a centre outside the active results.":"No ranked matches. Atlas bookmarks remain available.");
+    }
+    $("firstRank").onclick=()=>{menuKey="";jumpHit(currentList()[0]);};
+    function selectLocus(value){
+      if(value==="prev"||value==="next"){
+        menuStart+=value==="prev"?-menuSize:menuSize;
+        menuCentre="";atlasMenu();
+        jumpHit(currentList()[menuStart]);return;
+      }
+      const hit=menuHits.get(value);
+      if(hit)jumpHit(hit);else jump(value);
+    }
     function jumpHit(h){
       if(!h)return;
       chosenHit=h;
@@ -131,6 +177,7 @@ export async function startExplorer(makeModel,readDNA) {
     }
     function rankPage(dir=0){
       if($("rankBox").hidden)return;
+      atlasMenu();
       const list=currentList();
       matchPage=f(0,Math.max(0,Math.ceil(list.length/pageSize)-1),matchPage+dir);
       const start=matchPage*pageSize,end=Math.min(list.length,start+pageSize);
@@ -159,6 +206,7 @@ export async function startExplorer(makeModel,readDNA) {
           const res=scan(rows,filter,mode,span,ct?ctSubset:null,shared);
           eligible=res.scope;mapCache=scanKey;allWindows=res.hits;
         }
+        orderTargets();
         mapped=rankHits(allWindows.filter(h=>rank==="span"||h.paired>0),rank,distinct());
         firstCount=mapped.filter(h=>h.rank===1).length;
         matchPage=0;rankCache=key;byChrom={};chosenHit=null;paintedChrom="";
@@ -169,6 +217,7 @@ export async function startExplorer(makeModel,readDNA) {
       here=byChrom[c];
       currentHit=chosenHit&&chosenHit.c===c&&chosenHit.p===p?chosenHit:here.find(h=>h.p===p)||null;
       if(currentHit!==chosenHit)chosenHit=null;
+      atlasMenu();
       $("hitNumber").textContent=fmt(here.length)+" on "+chr(c);
       $("hitTotal").textContent=fmt(mapped.length)+" genome-wide";
       $("bestMatch").disabled=$("hitPrev").disabled=$("hitNext").disabled=!here.length;
@@ -276,7 +325,7 @@ export async function startExplorer(makeModel,readDNA) {
     $("toggleRank").onclick=()=>revealRanks($("rankBox").hidden);
     $("hideRank").onclick=()=>revealRanks(false);
     $("pageNext").onclick=()=>rankPage(1);$("pageBack").onclick=()=>rankPage(-1);
-    $("hitScope").onchange=()=>{matchPage=0;rankPage();};
+    $("hitScope").onchange=()=>{matchPage=0;atlasMenu(true);rankPage();};
     $("rankRows").onclick=e=>{
       const tr=e.target.closest("[data-hit]");if(!tr)return;
       const h=mapped[+tr.dataset.hit];jumpHit(h);
@@ -575,9 +624,15 @@ export async function startExplorer(makeModel,readDNA) {
       const ds=six.map(x=>x.d),gaps=six.slice(0,4).filter(x=>x.delta!==null).map(x=>Math.abs(x.delta));
       return {...l,six,ds,gaps,median:[...ds].sort((a,b)=>a-b)[2],span6:Math.max(...ds)-Math.min(...ds),min:gaps.length?Math.min(...gaps):null,k:gaps.filter(d=>d<=5).length};
     });
-    $("first").textContent=atlas[0].id;$("second").textContent=atlas[1].id;
     $("results").textContent="The four 4 h tracks share "+[2,5,10].map(n=>screenRows.filter(l=>l.span<=n).length+" positions at ≤"+n+" bp").join(", ")+".";
-    let latestCt=[];
+    let latestCt=[],ctOptions=[];
+    function orderTargets(){
+      const k=["span","far","near"].indexOf($("rankBy").value);
+      const order=Object.keys(lengths);
+      const ordered=[...ctOptions].sort((a,b)=>a.scores[k]-b.scores[k]||order.indexOf(a.l.c)-order.indexOf(b.l.c)||a.l.p-b.l.p);
+      $("targets").innerHTML=opt("",ordered.length?$("rankBy").selectedOptions[0].textContent+" · "+ordered.length+" loci":"No matches")+ordered.map(({l,scores})=>opt(l.id,"#"+fmt(scores[k])+" · "+l.id+" · "+label(l.c,l.p)+($("screenSet").value==="6"?" · six "+fmt(l.median):""))).join("");
+      $("anchors").textContent="Ordered by "+$("rankBy").selectedOptions[0].textContent+". The centre is the lower middle of the four 4 h calls."+($("screenSet").value==="6"?" The lower middle of all six differs at "+latestCt.filter(l=>l.median!==l.p).length+" of "+latestCt.length+" loci. Both centres are exported.":"");
+    }
     function mapCtResults(){
       const n=+$("screenSet").value;
       hist="dm";enabled=new Set(["CtINO80ΔN"]);chosen=new Set(catalog.filter(t=>t.histone!=="dm"||t.i<n).map(t=>t.i));
@@ -599,12 +654,11 @@ export async function startExplorer(makeModel,readDNA) {
         const ranked=rankHits(hits.map((h,i)=>({...h,i})).filter(h=>metric==="span"||h.paired===4),metric,true);
         for(const h of ranked)scores[h.i].push(h.rank);
       }
-      $("anchors").textContent="Ranks in atlas order show agreement / far / close. The centre is the lower middle of the four 4 h calls."+
-        (mode==="6"?" The lower middle of all six differs at "+out.filter(l=>l.median!==l.p).length+" of "+out.length+" loci. Both centres are exported.":"");
       latestCt=out;
+      ctOptions=out.map((l,i)=>({l,scores:scores[i]}));
+      orderTargets();
       if($("matchMode").value==="ct")mapCtResults();
       $("total").textContent=out.length+" loci";
-      $("targets").innerHTML=opt("","Choose a candidate")+out.map((l,i)=>opt(l.id,l.id+" · "+scores[i].map(r=>"#"+r).join(" / ")+" · "+label(l.c,l.p)+(mode==="6"?" · six "+fmt(l.median):""))).join("");
       $("targets").disabled=$("screenCSV").disabled=out.length===0;
       $("screenCSV").onclick=()=>{
         const tags=["low50","low100","high50","high100"];
@@ -613,7 +667,7 @@ export async function startExplorer(makeModel,readDNA) {
         save("SPARK_Ct_"+mode+"tracks_"+limit+"bp.csv",rows.map(a=>a.join(",")).join("\r\n"),"text/csv");
       };
     }
-    $("targets").onchange=e=>{if(e.target.value){jump(e.target.value);$("explorer").scrollIntoView({block:"start"});}};
+    $("targets").onchange=e=>{if(e.target.value){const id=e.target.value;mapCtResults();jump(id);$("explorer").scrollIntoView({block:"start"});}};
     for(const id of ["screenSet","span","keep"])$(id).onchange=screening;
     screening();
     function emitCalls(full){
@@ -643,9 +697,12 @@ export async function startExplorer(makeModel,readDNA) {
     };
     $("overview").onkeydown=e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();go(c,f(1,lengths[c],p+(e.key==="ArrowLeft"?-1:1)*Math.max(1,Math.round(view.w/5))));}};
     $("search").onsubmit=search;
-    $("locus").onchange=e=>jump(e.target.value);
+    $("locus").onchange=e=>selectLocus(e.target.value);
+    window.addEventListener("hashchange",()=>{
+      const next=loci.find(l=>"#locus="+encodeURIComponent(l.id)===location.hash);
+      if(next)jump(next.id);
+    });
     $("chrom").onchange=e=>{const k=e.target.value;go(k,atlas.find(l=>l.c===k)?.p||Math.ceil(lengths[k]/2));};
-    $("first").onclick=()=>jump(atlas[0].id);$("second").onclick=()=>jump(atlas[1].id);$("ref").onclick=()=>jump("C3");
     $("left").onclick=()=>go(c,Math.max(1,p-Math.floor(view.w/2)));
     $("right").onclick=()=>go(c,Math.min(lengths[c],p+Math.floor(view.w/2)));
     $("zoom").onchange=render;
@@ -809,7 +866,7 @@ export async function startExplorer(makeModel,readDNA) {
     }
     window.addEventListener("hashchange",()=>{if(location.hash==="#audit")openAudit();});
     const requested=loci.find(l=>"#locus="+encodeURIComponent(l.id)===location.hash);
-    if(location.hash==="#audit")openAudit();else if(requested)jump(requested.id);else render();
+    if(location.hash==="#audit")openAudit();else if(requested)jump(requested.id);else {render();if(mapped.length)jumpHit(mapped[0]);}
     loadRef();
   }
   try {await init();}catch(e) {

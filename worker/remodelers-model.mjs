@@ -231,7 +231,37 @@ export function dyadModel(data) {
     }
     return count===ranked.length;
   }
-  return {catalog,lower,nearest,pair,bounds,scan,rankHits,leaders,reverseScan,checkOrder};
+  // Atlas IDs describe fixed bases. Do not copy a rank from a nearby, shifted centre.
+  function atlasOrder(loci,hits){
+    const anchors=new Map(loci.map(l=>[l.c+"_"+l.p,l]));
+    const ranked=new Map();
+    for(const h of hits){
+      const l=anchors.get(h.c+"_"+h.p);
+      if(l&&!ranked.has(l.id))ranked.set(l.id,h);
+    }
+    const other=loci.filter(l=>!ranked.has(l.id));
+    const covering=new Map();
+    if(other.length){
+      const unresolved=new Map(other.map(l=>[l.c+"_"+l.p,l.id]));
+      for(const h of hits){
+        for(let d=h.start;d<=h.end;d++){
+          const id=unresolved.get(h.c+"_"+d);
+          if(id&&!covering.has(id))covering.set(id,h);
+        }
+      }
+    }
+    return {ranked,other,covering};
+  }
+  function annotation(l){
+    const records=data.genes[l.c]||[],p=l.p;
+    const names=radius=>records.filter(g=>g[0]<=p+radius&&g[1]>=p-radius).map(g=>g[4]||g[3]);
+    const inside=names(0),around=names(73);
+    const origin=l.span===null?"Chd1 reference · yeast histones":"CtINO80ΔN candidate · Drosophila histones";
+    if(inside.length)return origin+". The atlas centre lies in "+inside.join(" / ")+".";
+    return origin+". Intergenic means the centre lies outside the annotated gene intervals. "+
+      (around.length?"The inferred 147 bp window overlaps "+around.join(" and ")+".":"The inferred 147 bp window overlaps no listed gene.");
+  }
+  return {catalog,lower,nearest,pair,bounds,scan,rankHits,leaders,reverseScan,checkOrder,atlasOrder,annotation};
 }
 
 // Decode the pinned UCSC sacCer3.2bit file. Its index contains 17 chromosomes with no N blocks.

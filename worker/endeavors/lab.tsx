@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, ArrowUpRight, Dna, ScanLine, Rows3, Orbit, Magnet, ClipboardList, ChevronRight } from "lucide-react";
 import { fmt, sign, coord, interval, control, lineName, screen, ctRanks, overlap, loadAtlas, referenceDNA, exportRows, download, sites, gc } from "./analysis";
 import type { Model, Evidence, Reader, Row } from "./analysis";
@@ -10,7 +10,7 @@ const views=[
   ["Mechanism",Orbit],["MT design",Magnet],["Pilot record",ClipboardList]
 ] as const;
 const questions=[
-  "Do different remodelers favour the same position on the same DNA?",
+  "Dyad positions",
   "Which CtINO80ΔN positions recur as the conditions change?",
   "Does the chosen window preserve the native DNA around both positions?",
   "How could DNA sequence affect the position a remodeler favours?",
@@ -101,7 +101,7 @@ function DyadMap(props:Pick&{group:string;setGroup:(k:string)=>void;width:number
   </div>;
 }
 
-function CtScreen({m,e,select,go}:Pane){
+function useCtScreen(m:Model){
   const [cut,setCut]=useState(5),[six,setSix]=useState(false),[filter,setFilter]=useState("any");
   const kept=screen(m.all,cut,six);
   const far=kept.filter(r=>r.minGap!==null&&r.minGap>5);
@@ -109,7 +109,12 @@ function CtScreen({m,e,select,go}:Pane){
   const [sort,setSort]=useState(0);
   const list=[...(filter==="far"?far:filter==="near"?nearby:kept)];
   const ranks=ctRanks(list,six);
-  if(sort>=0)list.sort((a,b)=>(ranks.get(a)![sort]||Infinity)-(ranks.get(b)![sort]||Infinity));
+  const order=Object.keys(m.data.lengths);
+  if(sort>=0)list.sort((a,b)=>(ranks.get(a)![sort]||Infinity)-(ranks.get(b)![sort]||Infinity)||order.indexOf(a.l.c)-order.indexOf(b.l.c)||a.l.p-b.l.p);
+  return {cut,setCut,six,setSix,filter,setFilter,sort,setSort,kept,far,nearby,list,ranks};
+}
+function CtScreen({m,e,select,go,ct}:Pane&{ct:ReturnType<typeof useCtScreen>}){
+  const {cut,setCut,six,setSix,filter,setFilter,sort,setSort,kept,far,nearby,list,ranks}=ct;
   const [band,setBand]=useState(10);
   const shared=kept.filter(r=>r.radius!==null&&r.radius<=band);
   return <div className="lab-grid">
@@ -280,16 +285,38 @@ function RecordView({m,e,state,update,select,go}:Pane&{state:RecordState;update:
 
 function Workspace({m}:{m:Model}) {
   const [view,setView]=useState(0);
-  const [e,setEvidence]=useState(m.reference??m.all[0]);
+  const [e,setEvidence]=useState(()=>{
+    const requested=m.all.find(r=>location.hash==="#locus="+encodeURIComponent(r.l.id));
+    if(requested)return requested;
+    const pilot=m.rankedGroup(groupRows(m.all[0],"Pilot").map(t=>t.i),5);
+    const first=pilot.ranked.keys().next().value;
+    return m.all.find(r=>r.l.id===first)??m.all[0];
+  });
   const [selected,setSelected]=useState(e===m.reference?e.chd[0].i:e.four[0].i);
   const row=e.rows.find(r=>r.i===selected)!;
   const [width,setWidth]=useState(600),[group,rememberGroup]=useState("Pilot");
+  const ct=useCtScreen(m);
+  const [basis,setBasis]=useState("group"),[span,setSpan]=useState(5);
+  const useCt=view===1||basis==="ct";
+  const active=useMemo(()=>m.rankedGroup(groupRows(m.all[0],group).map(t=>t.i),span),[m,group,span]);
+  const byID=new Map(m.all.map(r=>[r.l.id,r]));
+  const matches=useCt?ct.list:[...active.ranked.keys()].map(id=>byID.get(id)!);
+  const rankOf=(r:Evidence)=>useCt?ct.ranks.get(r)?.[ct.sort]:active.ranked.get(r.l.id)?.rank;
+  const remaining=m.all.filter(r=>!matches.includes(r));
+  const windowAtAnchor=useCt?undefined:active.covering.get(e.l.id);
+  const metric=["Dyad agreement","Far from mock","Close to mock"][ct.sort]??"Atlas order";
+  const title=useCt?"Ct · "+(ct.six?"6":"4")+" tracks · ≤"+ct.cut+" bp · "+metric:group+" · "+groupRows(e,group).length+" tracks · ≤"+span+" bp · Dyad agreement";
+  const menuItem=(r:Evidence)=>{
+    const rank=rankOf(r),l=r.l;
+    const prefix=rank?"#"+fmt(rank):matches.includes(r)?"Atlas":"Unranked";
+    return <option key={l.id} value={l.id}>{prefix+" · "+l.id+" · "+(l.span===null?"Chd1 reference · ":"")+coord(l)+(l.name?" · "+l.name:"")}</option>;
+  };
   function pick(i:number){
-    if(!groupRows(e,group).some(r=>r.i===i))rememberGroup(e.rows.find(t=>t.i===i)!.name);
+    if(!groupRows(e,group).some(r=>r.i===i)){rememberGroup(e.rows.find(t=>t.i===i)!.name);setBasis("group");}
     setSelected(i);
   }
   function setGroup(key:string){
-    rememberGroup(key);
+    rememberGroup(key);setBasis("group");
     const rows=groupRows(e,key);
     if(!rows.includes(row))setSelected(rows[0].i);
   }
@@ -302,6 +329,7 @@ function Workspace({m}:{m:Model}) {
     return ()=>request.abort();
   },[m,revision]);
   function go(v:number){
+    if(v===1)setBasis("ct");
     setView(v);document.getElementById("chromatin-lab")?.scrollTo(0,0);
   }
   function select(target:Evidence) {
@@ -318,19 +346,34 @@ function Workspace({m}:{m:Model}) {
       {views.map(([label,Icon],i)=><button key={i} aria-pressed={i===view} onClick={()=>go(i)}><Icon size={16}/>{label}</button>)}
     </div>
     <div className="context">
-      <h2>{questions[view]}</h2>
-      <div className="spread">
-        <div className="btns">
-          {m.examples.map(r=><button key={r.l.id} className="action atlas-btn" aria-pressed={e===r} title={role(m,r)} onClick={()=>{select(r);if(view===1)go(0)}}>{r.l.id}</button>)}
-          <select aria-label="Atlas locus" value={e.l.id} onChange={ev=>{select(m.all.find(x=>x.l.id===ev.target.value)!);if(view===1)go(0)}}>
-            {m.all.map(({l})=><option key={l.id} value={l.id}>{l.id} · {coord(l)}{l.name?" · "+l.name:""}</option>)}
+      <h2>{view===0?"Dyad positions at "+e.l.id+" · "+coord(e.l):questions[view]}</h2>
+      <div className="atlas-controls">
+        <label className="atlas-select">Atlas locus · {matches.length} matching {matches.length===1?"centre":"centres"}
+          <select aria-label="Atlas locus" value={e.l.id} onChange={ev=>select(byID.get(ev.target.value)!)}>
+            {matches.length>0&&<optgroup label={title}>{matches.map(menuItem)}</optgroup>}
+            {remaining.length>0&&<optgroup label="Bookmarks outside these results">{remaining.map(menuItem)}</optgroup>}
           </select>
-        </div>
-        <span className="meta">{role(m,e)} {e.l.page?" · Atlas p. "+e.l.page:""}</span>
+        </label>
+        {view!==1&&<label>Rank using
+          <select aria-label="Atlas ranking source" value={basis} onChange={ev=>setBasis(ev.target.value)}>
+            <option value="group">{group} · track group</option><option value="ct">Ct screen</option>
+          </select>
+        </label>}
+        {!useCt&&<label>Maximum span
+          <select aria-label="Atlas maximum span" value={span} onChange={ev=>setSpan(+ev.target.value)}>
+            {[0,2,3,5,10].map(v=><option key={v} value={v}>{v} bp</option>)}
+          </select>
+        </label>}
+        {!!matches.length&&matches[0]!==e&&<button className="action" onClick={()=>select(matches[0])}>View first match</button>}
+      </div>
+      <div className="atlas-status" aria-live="polite">
+        <strong>{title}</strong> · {useCt?(ct.filter==="any"?"All mock gaps":ct.filter==="far"?"All gaps >5 bp":"Any gap ≤5 bp"):"Genome-wide · "+fmt(active.total)+" non-overlapping windows · at least two calls"}
+        <br/><b>{e.l.id}</b> · {rankOf(e)?"Rank #"+fmt(rankOf(e)!):matches.includes(e)?"Atlas order":!useCt?"No ranked window centred on this base":e===m.reference?"Chd1 reference outside the Ct screen":"Outside the current Ct filters"} · {m.annotation(e.l)}
+        {windowAtAnchor&&<> The overlapping window ranks #{fmt(windowAtAnchor.rank)} at {fmt(windowAtAnchor.p)} ({sign(windowAtAnchor.p-e.l.p)} bp from this centre).</>}
       </div>
     </div>
     {view===0&&<DyadMap {...props} {...{width,setWidth,group,setGroup}}/>}
-    <div hidden={view!==1}><CtScreen {...props}/></div>
+    <div hidden={view!==1}><CtScreen {...props} ct={ct}/></div>
     {view===2&&<DNA {...props} seq={seq} failed={failed} retry={()=>{setFailed(false);retry(v=>v+1)}}/>}
     {view===3&&<Mechanism {...props}/>}
     {view===4&&<Pilot locusId={e.l.id} onRecord={()=>go(5)}/>}

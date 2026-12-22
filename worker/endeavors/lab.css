@@ -38,8 +38,13 @@ body[data-workspace="endeavors"]>#chromatin-lab{display:block;overflow:auto;padd
 .view-tabs button[aria-pressed=true]{border-bottom-color:#b9a2ff}
 .context{margin:21px 0 16px}
 .context h2{font-size:clamp(19px,1.85vw,30px);margin-bottom:14px;letter-spacing:-.035em;font-weight:530}
-.context select{width:clamp(240px,27vw,400px)}
-.lab-body .atlas-btn{font-family:var(--mono);letter-spacing:.015em}
+.atlas-controls{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.atlas-controls label{display:grid;gap:4px;color:var(--sub);font-size:12px}
+.atlas-controls .atlas-select{flex:1 1 330px;max-width:570px}
+.atlas-controls select{width:100%}
+.atlas-status{font-size:13px;margin-top:9px;color:#bbbed2;line-height:1.55}
+.atlas-status strong{color:var(--mint);font-weight:550}
+.atlas-status b{color:#f5f3ff}
 .lab-grid{display:grid;grid-template-columns:minmax(0,1.72fr) minmax(345px,1fr);align-items:start;gap:16px}
 .sheet{border:1px solid var(--line);border-radius:14px;background:#151725}
 .stack{display:grid;gap:14px}
@@ -156,8 +161,8 @@ body[data-workspace="endeavors"]>#chromatin-lab{display:block;overflow:auto;padd
 @media(max-width:745px){
   .view-tabs{grid-template-columns:repeat(3,1fr);gap:2px}
   .view-tabs button{min-height:36px;font-size:12px}
-  .context .btns{display:grid;grid-template-columns:repeat(4,1fr);width:100%;gap:6px}
-  .context .btns select{grid-column:1/-1;width:100%}
+  .atlas-controls .atlas-select{flex-basis:100%}
+  .atlas-controls label{flex:1 1 115px}
   .lab-body .mast a{font-size:12px;padding:5px 7px}
   .table-box table{min-width:465px}
   .lab-body .meta{font-size:11px}
