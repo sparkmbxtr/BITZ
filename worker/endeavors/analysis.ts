@@ -7,7 +7,7 @@ export type Atlas = {
   tracks:{path:string; coords:Record<string,number[]>}[]
 };
 export type Row = {
-  i:number; name:string; set:string; condition:string;
+  i:number; name:string; set:string; histone:string; histoneName:string; condition:string;
   pairing:"matched"|"shared"|"unpaired"; mock:number|null;
   d:number|null; m:number|null; delta:number|null
 };
@@ -16,7 +16,7 @@ export const fmt=(n:number|null)=>n==null?"—":n.toLocaleString("en-US");
 export const sign=(n:number|null)=>n==null?"—":(n<0?"−":n>0?"+":"")+fmt(Math.abs(n));
 export const coord=(l:Locus)=>"chr"+l.c+" · "+fmt(l.p);
 export const interval=(l:Locus)=>"chr"+l.c+" "+fmt(l.p-750)+"–"+fmt(l.p+749);
-export const lineName=(r:Row)=>r.name+" · "+(r.set==="Ct"?"":r.set+" · ")+r.condition;
+export const lineName=(r:Row)=>r.name+" · "+(r.set==="Ct"?"Drosophila":r.set)+" · "+r.condition;
 export const control=(r:Row)=>r.pairing==="matched"?"4 h filename match":r.pairing==="shared"?"Shared "+r.set+" mock · provisional":"No assigned mock";
 export const extent=(ns:(number|null)[])=>ns.length && ns.every((n):n is number=>n!==null)?Math.max(...ns)-Math.min(...ns):null;
 export function overlap(genes:Gene[],d:number|null,radius:number) {
@@ -86,7 +86,7 @@ export function download(name:string,content:string,type="text/plain"){
   link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
 }
 export function exportRows(m:Model,e:Evidence,rows:Row[]){
-  const header=["locus","sacCer3_chr","centre_1based","remodeler","label","condition","mock_evidence","active_dyad","mock_dyad","mock_minus_active_bp","active_minus_centre_bp","active_file","mock_file"];
-  const cells=rows.map(t=>[e.l.id,"chr"+e.l.c,e.l.p,t.name,t.set,t.condition,control(t),t.d,t.m,t.delta,t.d===null?null:t.d-e.l.p,m.data.tracks[t.i].path,t.mock===null?"":m.data.tracks[t.mock].path]);
+  const header=["locus","sacCer3_chr","centre_1based","remodeler","label","condition","mock_evidence","active_dyad","mock_dyad","mock_minus_active_bp","active_minus_centre_bp","active_file","mock_file","histones"];
+  const cells=rows.map(t=>[e.l.id,"chr"+e.l.c,e.l.p,t.name,t.set,t.condition,control(t),t.d,t.m,t.delta,t.d===null?null:t.d-e.l.p,m.data.tracks[t.i].path,t.mock===null?"":m.data.tracks[t.mock].path,t.histoneName]);
   download("SPARK_"+e.l.id+"_dyads.csv","\uFEFF"+[header,...cells].map(r=>r.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(",")).join("\r\n"),"text/csv");
 }

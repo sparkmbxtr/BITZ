@@ -30,8 +30,11 @@ export async function startExplorer(makeModel,readDNA) {
     let view, width, locus;
     const chr=k=>k==="Mito"?"chrM":"chr"+k;
     const label=(k,q)=>chr(k)+" · "+fmt(q);
-    const name=t=>t.name+" · "+(t.set==="Ct"?"":t.set+" · ")+t.condition;
-    const setName=t=>t.set==="Ct"?(t.i<4?"dm_sc":"histones unspecified"):t.set==="hs"?"Human · hs":t.set==="scz"?"Yeast · scz":"Yeast · sc";
+    const setName=t=>t.histoneName+" · "+(t.set==="scz"?"scz":t.histone);
+    const name=t=>t.name+" · "+(t.set==="Ct"?"Drosophila":t.set)+" · "+t.condition;
+    const histones=rows=>[...new Set(rows.map(t=>t.histoneName))];
+    const sampleHistones=i=>catalog.find(t=>t.i===i)?.histoneName ??
+      (i===10||i===11?"Unassigned":catalog.find(t=>t.mock===i)?.histoneName+" (label)");
     const control=t=>t.pairing==="matched"?"4 h label match":t.pairing==="shared"?"shared "+t.set+" mock · provisional":"no assigned mock";
     const core=(k,d)=>d==null||!seq?"":seq(k,d-73,d+73);
     const base=()=>c+"_"+p;
@@ -69,12 +72,8 @@ export async function startExplorer(makeModel,readDNA) {
       }
       $("error").hidden=false;$("error").textContent="Try a gene symbol, an ORF, a candidate ID, or a coordinate such as chrIV:500000.";
     }
-    // All follows the histone filter. Explicit selections can overlay the
-    // separate Ct series without assigning a species to its 8 h tracks.
     function inGroup(t) {
-      if(enabled && !enabled.has(t.name))return false;
-      if(t.set==="Ct")return !hist || enabled!==null;
-      return !hist || (hist==="sc"?t.set==="sc"||t.set==="scz":t.set==="hs");
+      return (!enabled || enabled.has(t.name)) && (!hist || t.histone===hist);
     }
     const useMock=t=>t.pairing==="matched"||(t.pairing==="shared"&&$("evidence").value==="shared");
     function compare(t) {
@@ -182,10 +181,12 @@ export async function startExplorer(makeModel,readDNA) {
         brief+" · click a coloured tick or choose Best on chr.";
       $("hitNow").textContent=explanation+(currentHit?" · "+enzymesFor(currentHit).length+"/"+new Set(eligible.map(t=>t.name)).size+" remodelers":"");
       const activeNames=[...new Set(eligible.map(t=>t.name))];
+      const sources=histones(eligible);
       const pool=activeNames.length>1?"Combined · "+activeNames.length+" remodelers":activeNames[0]||"No eligible tracks";
       $("rankStatus").textContent=pool+" · "+(distinct()?"Non-overlapping":"All windows")+" · "+
         (mapped.length?fmt(firstCount)+" at rank 1":"No ranked window")+
-        (currentHit?"":" · Viewing centre retained");
+        (currentHit?"":" · Viewing centre retained")+
+        (sources.length>1?" · Mixed histones. Positional agreement alone cannot establish enzyme specificity.":sources.length?" · "+sources[0]+" histones":"");
       $("genomeBest").hidden=!mapped.length;
       $("genomeBest").textContent=mapped.length?"Go to genome #1 · "+hitLabel(mapped[0]):"";
       showLeaders();
@@ -197,15 +198,15 @@ export async function startExplorer(makeModel,readDNA) {
     let allWindows=[],soloKey="",soloData=[],firstCount=0;
     function showLeaders(){
       if($("soloBox").hidden)return;
-      const limit=+$("matchSpan").value,key=limit+"|"+distinct();
+      const limit=+$("matchSpan").value,key=limit+"|"+distinct()+"|"+hist;
       if(key===soloKey)return;
-      soloKey=key;soloData=leaders(limit,distinct());
-      $("soloRule").textContent="Each enzyme is scored separately across all its conditions, including all histone labels. At least two calls, full span ≤"+limit+" bp. Most conditions first, then tightest span. "+
+      soloKey=key;soloData=leaders(limit,distinct(),hist);
+      $("soloRule").textContent="Each enzyme is scored separately. "+(hist?soloData[0].rows[0].histoneName+" histones only. ":"All histone sources pooled. Compare locations only. ")+"At least two calls, full span ≤"+limit+" bp. Most conditions first, then tightest span. "+
         (distinct()?"Non-overlapping windows. ":"All windows, including overlaps. ")+
         "Other filters and mock distances are excluded. Equal scores share rank 1. Select a position to see its complete ranking.";
       $("soloRows").innerHTML=soloData.map(({enzyme,rows,best},i)=>{
         const h=best[0];
-        return '<tr><td><strong>'+esc(enzyme)+'</strong></td>'+(h?
+        return '<tr><td><strong>'+esc(enzyme)+'</strong><br>'+esc(histones(rows).join(' / '))+'</td>'+(h?
           '<td><button class="hitLink" data-solo="'+i+'">'+esc(hitLabel(h))+'</button></td><td>'+h.n+'/'+rows.length+'</td><td>'+h.span+' bp</td><td>'+fmt(best.length)+'</td>':
           '<td colspan="4">No overlapping calls</td>')+'</tr>';
       }).join("");
@@ -219,7 +220,7 @@ export async function startExplorer(makeModel,readDNA) {
     $("soloRows").onclick=ev=>{
       const button=ev.target.closest("[data-solo]");if(!button)return;
       const {enzyme}=soloData[+button.dataset.solo];
-      leaveCt();hist="";enabled=new Set([enzyme]);chosen=new Set(catalog.map(t=>t.i));
+      leaveCt();enabled=new Set([enzyme]);chosen=new Set(catalog.map(t=>t.i));
       $("enzymeMode").value="single";$("filter").value="";$("matchMode").value="overlap";
       $("rankBy").value="span";$("evidence").value="labels";$("hitScope").value="all";
       soloOpen(false);render();jumpHit(mapped[0]);revealRanks(true);
@@ -286,13 +287,13 @@ export async function startExplorer(makeModel,readDNA) {
       if(!$("rankBox").hidden){matchPage=Math.floor(currentList().indexOf(currentHit)/pageSize);rankPage();}
     };
     $("mapCsv").onclick=()=>{
-      const out=[["genome_rank","chromosome","centre1","start1","end1","span_bp","conditions","eligible","paired_for_rank","min_abs_gap","max_abs_gap","rule","max_span_bp","rank_by","comparison","mock_scope","window_policy","contributing_remodelers","ct_screen_filter","condition_dyad_evidence_mock_file_mock_position_signed_gap_scored"]];
+      const out=[["genome_rank","chromosome","centre1","start1","end1","span_bp","conditions","eligible","paired_for_rank","min_abs_gap","max_abs_gap","rule","max_span_bp","rank_by","comparison","mock_scope","window_policy","contributing_remodelers","ct_screen_filter","condition_dyad_evidence_mock_file_mock_position_signed_gap_scored","contributing_histones","dna_reference"]];
       for(const h of currentList()){
         const members=eligible.filter(t=>contains(h,t)).map(t=>{
           const row=pair(t,h.c,h.p);
           return [name(t),row.d,control(t),t.mock===null?"NA":headerName(t.mock),row.m??"NA",row.delta??"NA",useMock(t)&&row.delta!==null?"scored":"excluded"].join(" / ");
         });
-        out.push([h.rank,chr(h.c),h.p,h.start,h.end,h.span,h.n,eligible.length,h.paired,h.lo,h.hi,$("matchMode").value,$("matchSpan").value,$("rankBy").value,$("filter").value||"all",$("evidence").value,distinct()?"non-overlapping":"all windows",enzymesFor(h).join(" / "),$("matchMode").value==="ct"?$("keep").value||"all":"",members.join(" | ")]);
+        out.push([h.rank,chr(h.c),h.p,h.start,h.end,h.span,h.n,eligible.length,h.paired,h.lo,h.hi,$("matchMode").value,$("matchSpan").value,$("rankBy").value,$("filter").value||"all",$("evidence").value,distinct()?"non-overlapping":"all windows",enzymesFor(h).join(" / "),$("matchMode").value==="ct"?$("keep").value||"all":"",members.join(" | "),histones(eligible.filter(t=>contains(h,t))).join(" / "),"sacCer3"]);
       }
       save("SPARK_ranked_"+($("hitScope").value==="all"?"all":chr(c))+".csv","\uFEFF"+out.map(r=>r.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(",")).join("\r\n"),"text/csv");
     };
@@ -312,17 +313,17 @@ export async function startExplorer(makeModel,readDNA) {
     }
 
     function exportControlKey(){
-      const rows=[["track_type","file","condition","evidence","displayed_mock_file","question","confirmed_mock_file","incubation","preparation_id","replicate_id","source_note"]];
+      const rows=[["track_type","file","condition","evidence","displayed_mock_file","question","confirmed_mock_file","incubation","preparation_id","replicate_id","source_note","histones","dna_reference"]];
       for(const t of catalog){
         const prompt=t.pairing==="matched"?"Confirm which no-remodeler preparation corresponds to this label.":
           t.pairing==="shared"?"Does this lowad control apply to this time point and preparation?":
-          t.set==="Ct"?"Which control matches this 8 h reaction? Confirm KpnI, histones, assembly and dose.":
+          t.set==="Ct"?"Which control matches this 8 h reaction? Confirm KpnI, mock composition, assembly and dose.":
           "Which control was used for scz at 3 h?";
-        rows.push(["remodeler",tracks[t.i].path,name(t),control(t),tracks[t.mock]?.path,prompt,"","","","",""]);
+        rows.push(["remodeler",tracks[t.i].path,name(t),control(t),tracks[t.mock]?.path,prompt,"","","","","",t.histoneName,"sacCer3"]);
       }
       for(const i of [6,7,8,9,10,11,20,31]){
         const n=catalog.filter(t=>t.mock===i).length;
-        rows.push(["mock",tracks[i].path,headerName(i),n?n+" displayed comparison(s)":"unassigned","","Confirm mock composition, incubation and preparation ID.","","","","",""]);
+        rows.push(["mock",tracks[i].path,headerName(i),n?n+" displayed comparison(s)":"unassigned","","Confirm mock composition, incubation and preparation ID.","","","","","",sampleHistones(i),"sacCer3"]);
       }
       save("SPARK_control_key_for_review.csv","\uFEFF"+rows.map(r=>r.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(",")).join("\r\n"),"text/csv");
     }
@@ -336,7 +337,7 @@ export async function startExplorer(makeModel,readDNA) {
           const a=nearest(tracks[10].coords[k]||[],d), b=nearest(tracks[11].coords[k]||[],d);
           const x=a===null?null:a-d,y=b===null?null:b-d;
           const changed=x===null||y===null?null:(Math.abs(x)<=5)!==(Math.abs(y)<=5);
-          extra.push([name(t),chr(k),d,a,x,b,y,changed===null?"NA":changed?"yes":"no"]);
+          extra.push([name(t),chr(k),d,a,x,b,y,changed===null?"NA":changed?"yes":"no",t.histoneName,"sacCer3"]);
           if(changed!==null)sample.total++;
           if(changed)sample.different++;
         }
@@ -345,7 +346,7 @@ export async function startExplorer(makeModel,readDNA) {
       $("sensitivity").insertAdjacentHTML("beforeend","<div><b>"+esc(t.condition)+"</b> · "+result+"</div>");
     }
     $("extraCsv").onclick=()=>{
-      const rows=[["hypothetical_only","chromosome","ct_8h_dyad1",headerName(10)+"_dyad1","delta_kpni_bp",headerName(11)+"_dyad1","delta_lowad_bp","classification_changes_at_5bp"],...extra];
+      const rows=[["hypothetical_only","chromosome","ct_8h_dyad1",headerName(10)+"_dyad1","delta_kpni_bp",headerName(11)+"_dyad1","delta_lowad_bp","classification_changes_at_5bp","ct_histones","dna_reference"],...extra];
       save("SPARK_Ct_8h_mock_sensitivity.csv","\uFEFF"+rows.map(r=>r.join(",")).join("\r\n"),"text/csv");
     };
 
@@ -353,11 +354,11 @@ export async function startExplorer(makeModel,readDNA) {
       const box=$("unassigned");
       if(!t){box.textContent="Select a row to compare its remodeler position with each mock.";return;}
       const reason=t.pairing==="matched"?
-        "The KpnI, dm_sc, assembly degree, duration and concentration labels match. These filenames do not establish replicate identity.":
+        "Ct uses Drosophila histones on yeast DNA. The KpnI, dm_sc, assembly degree, duration and concentration labels match. These filenames do not establish replicate identity.":
         t.pairing==="shared"?
         "This "+t.set+" low-assembly mock has no time or replicate label. It is the only "+t.set+" control in the older series. Its use across the 3 h and unsuffixed tracks is provisional.":
         t.set==="Ct"?
-        "Neither additional mock specifies 8 h or 50/100 nM. Only one includes KpnI. Neither can be assigned by dose or time.":
+        "The 8 h Ct samples use Drosophila histones. Neither additional mock specifies 8 h or 50/100 nM. Only one includes KpnI. Neither can be assigned by dose or time.":
         "There is no mock labelled scz. The sc low-assembly control is a different label and has no 3 h suffix.";
       const order=t.set==="Ct"?[10,11,6,7,8,9,31,20]:[31,20,10,11,6,7,8,9];
       if(t.mock!==null){order.splice(order.indexOf(t.mock),1);order.unshift(t.mock);}
@@ -445,7 +446,7 @@ export async function startExplorer(makeModel,readDNA) {
     function drawRow(t) {
       const role=t.i<4?"4h":t.pairing;
       const tip=esc(name(t)+" · "+control(t)+" · "+tracks[t.i].path+(t.mock===null?"":" / "+tracks[t.mock].path));
-      const tag=t.set==="Ct"?"":'<em>'+t.set+'</em>';
+      const tag='<em>'+(t.set==="Ct"?"dm":t.set)+'</em>';
       return '<div class="line lane '+role+(contains(currentHit,t)?' support tier'+currentHit.tier:'')+(selected===t.i?' picked':'')+'" data-i="'+t.i+'">'+
         '<button class="track" aria-pressed="'+(selected===t.i)+'" title="'+tip+'"><b>'+t.name+'</b>'+tag+' <small>'+esc(t.condition)+'</small></button>'+
         '<div class="graph" title="Click a position to centre the view">'+graph(t)+'</div><span class="teal">'+spot(t.d)+'</span><span class="orange">'+spot(t.m)+'</span>'+
@@ -491,8 +492,8 @@ export async function startExplorer(makeModel,readDNA) {
       for(const b of $("hist").children)b.setAttribute("aria-pressed",b.dataset.v===hist);
       for(const b of $("enzymes").children) {
         const n=b.dataset.name;
-        b.setAttribute("aria-pressed",n==="All"?enabled===null:!!enabled?.has(n)&&!(n==="RSC"&&hist==="hs"));
-        b.disabled=n==="RSC"&&hist==="hs";
+        b.disabled=n!=="All"&&!catalog.some(t=>t.name===n&&(!hist||t.histone===hist));
+        b.setAttribute("aria-pressed",n==="All"?enabled===null:!!enabled?.has(n)&&!b.disabled);
       }
       const available=catalog.filter(inGroup), rows=available.filter(t=>chosen.has(t.i));
       for(const o of $("choices").querySelectorAll("input")){
@@ -517,7 +518,7 @@ export async function startExplorer(makeModel,readDNA) {
       overview();ruler();
       let prior="";
       $("lanes").innerHTML=shown.map(t=>{
-        const group=t.set==="Ct"?(t.mock===null?"CtINO80ΔN · 8 h · histones unspecified · unpaired":"CtINO80ΔN · dm_sc · 4 h · mock matched by filename") :
+        const group=t.set==="Ct"?(t.mock===null?"CtINO80ΔN · Drosophila histones · 8 h · unpaired":"CtINO80ΔN · Drosophila histones · 4 h · mock matched by filename") :
           t.set==="scz"?"RSC · scz · unpaired":"Low assembly degree · shared "+(hist||"sc or hs")+" mock · provisional";
         const s=(prior===group?"":'<div class="group">'+group+'</div>')+drawRow(t);prior=group;return s;
       }).join("")||'<p class="empty">No tracks match these settings. Choose another combination or reset the filters.</p>';
@@ -558,8 +559,8 @@ export async function startExplorer(makeModel,readDNA) {
       a.href=URL.createObjectURL(new Blob([s],{type}));a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
     }
     function csv(){
-      const lines=[["chromosome","view_centre_1based","remodeler","label","condition","pairing","dyad_1based","mock_1based","mock_minus_remodeler_bp","absolute_gap_bp","core_147","mock_core_147","remodeler_file","mock_file"]];
-      for(const t of shown)lines.push([chr(c),p,t.name,t.set,t.condition,control(t),t.d,t.m,t.delta,t.delta===null?null:Math.abs(t.delta),core(c,t.d),core(c,t.m),tracks[t.i].path,tracks[t.mock]?.path]);
+      const lines=[["chromosome","view_centre_1based","remodeler","label","condition","pairing","dyad_1based","mock_1based","mock_minus_remodeler_bp","absolute_gap_bp","core_147","mock_core_147","remodeler_file","mock_file","histones","dna_reference"]];
+      for(const t of shown)lines.push([chr(c),p,t.name,t.set,t.condition,control(t),t.d,t.m,t.delta,t.delta===null?null:Math.abs(t.delta),core(c,t.d),core(c,t.m),tracks[t.i].path,tracks[t.mock]?.path,t.histoneName,"sacCer3"]);
       save("SPARK_pairs_"+base()+".csv","\uFEFF"+lines.map(r=>r.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(",")).join("\r\n"),"text/csv");
     }
     const screenRows=loci.filter(l=>l.span!==null).map(l=>{
@@ -572,7 +573,7 @@ export async function startExplorer(makeModel,readDNA) {
     let latestCt=[];
     function mapCtResults(){
       const n=+$("screenSet").value;
-      hist="";enabled=new Set(["CtINO80ΔN"]);chosen=new Set(catalog.slice(0,n).map(t=>t.i));
+      hist="dm";enabled=new Set(["CtINO80ΔN"]);chosen=new Set(catalog.filter(t=>t.histone!=="dm"||t.i<n).map(t=>t.i));
       $("filter").value="";$("evidence").value="labels";
       $("matchMode").querySelector('[value="ct"]').hidden=false;
       $("matchMode").value="ct";$("matchSpan").value=$("span").value;
@@ -592,8 +593,8 @@ export async function startExplorer(makeModel,readDNA) {
       $("targets").disabled=$("screenCSV").disabled=out.length===0;
       $("screenCSV").onclick=()=>{
         const tags=["low50","low100","high50","high100"];
-        const rows=[["id","chr","centre1","start1","end1","4h_span","six_span","min_abs_gap","pairs_le5",...tags.map(t=>"Ct_"+t),"Ct_8h_50","Ct_8h_100",...tags.map(t=>"mock_"+t),...tags.map(t=>"mock_minus_Ct_"+t)],
-          ...out.map(l=>[l.id,chr(l.c),l.p,l.p-750,l.p+749,l.span,l.span6,l.min,l.k,...l.ds,...l.six.slice(0,4).map(t=>t.m),...l.six.slice(0,4).map(t=>t.delta)])];
+        const rows=[["id","chr","centre1","start1","end1","4h_span","six_span","min_abs_gap","pairs_le5",...tags.map(t=>"Ct_"+t),"Ct_8h_50","Ct_8h_100",...tags.map(t=>"mock_"+t),...tags.map(t=>"mock_minus_Ct_"+t),"ct_histones","dna_reference"],
+          ...out.map(l=>[l.id,chr(l.c),l.p,l.p-750,l.p+749,l.span,l.span6,l.min,l.k,...l.ds,...l.six.slice(0,4).map(t=>t.m),...l.six.slice(0,4).map(t=>t.delta),"Drosophila","sacCer3"])];
         save("SPARK_Ct_"+mode+"tracks_"+limit+"bp.csv",rows.map(a=>a.join(",")).join("\r\n"),"text/csv");
       };
     }
@@ -602,12 +603,12 @@ export async function startExplorer(makeModel,readDNA) {
     screening();
     function emitCalls(full){
       const ids=full?tracks.map((_,i)=>i):[...new Set(shown.flatMap(t=>t.mock===null?[t.i]:[t.i,t.mock]))];
-      const lines=["track,chromosome,start0,end0,dyad1"];
+      const lines=["track,chromosome,start0,end0,dyad1,histones,dna_reference"];
       for(const i of ids) {
-        const t=tracks[i];
+        const t=tracks[i],species=sampleHistones(i);
         for(const [k,a] of Object.entries(t.coords)){
           if(!full&&k!==c)continue;
-          for(const d of a)if(full||(d>=view.start&&d<=view.end))lines.push([t.path,k,d-1,d,d].join(","));
+          for(const d of a)if(full||(d>=view.start&&d<=view.end))lines.push([t.path,k,d-1,d,d,species,"sacCer3"].join(","));
         }
       }
       save("SPARK_calls_"+(full?"all":base())+".csv",lines.join("\r\n"),"text/csv");

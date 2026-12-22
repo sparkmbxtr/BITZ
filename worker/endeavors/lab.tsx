@@ -29,9 +29,9 @@ function Selector({e,pick,row}:Pick) {
 }
 function Note({m,e}:Pane) {
   const ib=e.rows.find(t=>t.name==="Isw1b"&&t.set==="sc"&&t.d===e.l.p);
-  if(e===m.reference) return <>The two Chd1 calls with yeast histones differ by <b>{fmt(e.chdSpan)} bp</b>. The four Ct calls span {fmt(e.span4)} bp. This locus was selected for Chd1, outside the Ct screen.</>;
-  if(e===m.shared)return <>Both yeast-histone Chd1 and both Isw2 calls lie within <b>±{e.radius} bp</b> of the Ct centre. This is a shared region. The closest Ct–mock pair differs by {e.minGap} bp.</>;
-  return <>Four Ct calls span <b>{fmt(e.span4)} bp</b>. {e.near} of {e.paired} available 4 h pairs have a mock within 5 bp. {ib?"Isw1b ("+ib.condition+", sc) also calls the centre.":e.near?"Check whether the preferred position was already occupied in mock.":"Check the local mock signal before inferring an occupancy change."}</>;
+  if(e===m.reference) return <>The two Chd1 calls with yeast histones differ by <b>{fmt(e.chdSpan)} bp</b>. The four 4 h Ct calls with Drosophila histones span {fmt(e.span4)} bp. This locus was selected for Chd1, outside the Ct screen.</>;
+  if(e===m.shared)return <>With yeast histones, both Chd1 and both Isw2 calls lie within <b>±{e.radius} bp</b> of the Ct centre with Drosophila histones. This overlap cannot isolate enzyme specificity. The closest Ct–mock pair differs by {e.minGap} bp.</>;
+  return <>Four 4 h Ct calls with Drosophila histones span <b>{fmt(e.span4)} bp</b>. {e.near} of {e.paired} available 4 h pairs have a mock within 5 bp. {ib?"Isw1b ("+ib.condition+", yeast histones) also calls the centre. The histones differ.":e.near?"Check whether the preferred position was already occupied in mock.":"Check the local mock signal before inferring an occupancy change."}</>;
 }
 function Mark({d,x0,width,mock=false}:{d:number|null;x0:number;width:number;mock?:boolean}) {
   if(d===null)return null;
@@ -68,11 +68,12 @@ function DyadMap(props:Pick) {
           </select>
         </div></div>
       <div className="keyline"><span><i className="active-symbol"/>Remodeler</span><span><i className="mock-symbol"/>Mock</span><span><i className="core-symbol"/>Inferred 147 bp</span><span>◂ ▸ Outside view</span></div>
+      <div className="keyline"><span>Histones on yeast DNA</span><span><b>dm</b> Drosophila · CtINO80ΔN</span><span>sc / scz · yeast</span><span>hs · human</span></div>
       <div className="tracks">
         <div className="track track-head"><span>Condition</span><div className="axis"><span>{fmt(x0)}</span><b>{fmt(l.p)}</b><span>{fmt(x0+width-1)}</span></div><span>Δ bp</span></div>
         {list.map(t=><button type="button" className="track data-track" key={t.i} aria-pressed={t.i===active.i} onClick={()=>pick(t.i)}
           title={lineName(t)+" · active "+fmt(t.d)+" · mock "+fmt(t.m)+" · "+control(t)}>
-          <span className="lane-label"><strong>{t.name}</strong> <small>{t.set==="Ct"?t.condition.replaceAll(" · "," "):t.set+" · "+t.condition}</small></span>
+          <span className="lane-label"><strong>{t.name}</strong> <small>{t.set==="Ct"?"dm · "+t.condition.replaceAll(" · "," "):t.set+" · "+t.condition}</small></span>
           <span className="lane" aria-hidden="true"><Mark d={t.d} x0={x0} width={width}/><Mark d={t.m} x0={x0} width={width} mock/></span>
           <span className="difference">{sign(t.delta)}</span>
         </button>)}
@@ -131,7 +132,7 @@ function CtScreen({m,e,select,go}:Pane){
     <aside className="stack">
       <section className="sheet pad">
         <div className="eyeline">Control assignments</div><h2>Which controls count?</h2>
-        <p>Four 4 h tracks combine low or high assembly labels with 50 or 100 nM. Pair each with the mock carrying the same filename labels. Confirm the sample key and measured assembly before attributing effects to dose or loading.</p>
+        <p><strong>All six Ct conditions use Drosophila histones on yeast DNA.</strong> Four 4 h tracks combine low or high assembly labels with 50 or 100 nM. Pair each with the mock carrying the same filename labels. Confirm the sample key and measured assembly before attributing effects to dose or loading.</p>
         <p>Both 8 h tracks can contribute to recurrence. Their assembly and mock assignments are unresolved. The {m.unassigned.length} extra mock files have no confirmed pairing.</p>
         <details><summary>Unassigned controls</summary>{m.unassigned.map(t=><code key={t.path}>{t.path}</code>)}</details>
       </section>
@@ -139,7 +140,7 @@ function CtScreen({m,e,select,go}:Pane){
         <div className="spread"><div className="eyeline">Cross-remodeler overlap</div>
           <select value={band} aria-label="Radius from Ct centre" onChange={ev=>setBand(+ev.target.value)}><option value="5">±5 bp</option><option value="10">±10 bp</option></select></div>
         <h2>{shared.length} of {kept.length} recurrent loci</h2>
-        <p>Both Chd1 and both Isw2 calls with yeast histones fall within ±{band} bp of the lower middle 4 h Ct dyad. This radius uses the full recurrent set before mock filtering.</p>
+        <p>Both Chd1 and both Isw2 calls with yeast histones fall within ±{band} bp of the lower middle 4 h Ct dyad. Ct uses Drosophila histones. This is positional overlap across histone sources, before mock filtering. It cannot isolate remodeler specificity.</p>
         <div className="btns">{shared.map(r=><button key={r.l.id} className="action" onClick={()=>{select(r);go(0)}}>{r.l.id} ↗</button>)}</div>
       </section>
     </aside>
@@ -194,7 +195,7 @@ function DNA(props:Pick&{seq:Reader|null;failed:boolean;retry:()=>void}) {
 const ideas=[
   {name:"Chd1",question:"Do the two Chd1 endpoints converge?",text:"Compare the U and 3 h maps for the same histone label. Ask whether a narrow endpoint remains distinct from the incubated mock in independent preparations. Two endpoints cannot resolve individual reversals or the direction of sliding.",
    evidence:"Park et al. (2023) mapped bidirectional Chd1 sliding on Widom 601 and yeast SWH1 +1 substrates.",doi:"10.1093/nar/gkad738"},
-  {name:"CtINO80ΔN",question:"Does the register recur across conditions?",text:"Compare low with high at the same concentration label and compare concentrations within each assembly label. Distinguish internal DNA bendability from sensing of the flanks. Keep ScINO80 separate from the truncated fungal complex.",
+  {name:"CtINO80ΔN",question:"Does the register recur across conditions?",text:"All six Ct tracks use Drosophila histones. Compare low with high at the same concentration label and compare concentrations within each assembly label. Distinguish internal DNA bendability from sensing of the flanks. Keep ScINO80 separate from the truncated fungal complex.",
    evidence:"Oberbeckmann et al. (2021) examined how INO80 reads nucleosomal and linker DNA properties.",doi:"10.1038/s41467-021-23016-z"},
   {name:"Isw2",question:"Is the same region favoured by Isw2?",text:"Compare yeast Isw2 on the identical verified substrate. Keep long native flanks fixed initially. A later change in linker length would test a second variable and could shift the preferred register.",
    evidence:"Zofall et al. (2004) tested how extranucleosomal DNA influences ISW2 mobilization.",doi:"10.1128/MCB.24.22.10047-10057.2004"}
@@ -208,10 +209,10 @@ function Mechanism({e,go}:Pane) {
       <div className="eyeline">Working hypotheses · {e.l.id}</div>
       <div className="btns hypotheses">{ideas.map((i,j)=><button className="action" key={i.name} aria-pressed={index===j} onClick={()=>setIndex(j)}>{i.name}</button>)}</div>
       <h2>{idea.question}</h2><p>{idea.text}</p>
-      <table><thead><tr><th>{index===1?"Ct · 4 h":"Yeast histones"}</th><th>Dyad</th><th>vs centre</th></tr></thead>
+      <table><thead><tr><th>{index===1?"Drosophila histones · 4 h":"Yeast histones"}</th><th>Dyad</th><th>vs centre</th></tr></thead>
         <tbody>{rows.map(t=><tr key={t.i}><td>{t.condition.replace(" · 4 h","")}</td><td>{fmt(t.d)}</td><td>{sign(t.d===null?null:t.d-e.l.p)} bp</td></tr>)}</tbody>
       </table>
-      <p className="intro">Offsets use the fixed atlas centre. A shared endpoint can arise by different mechanisms. The displayed INO80 structure gives no locus-specific trajectory.</p>
+      <p className="intro">Offsets use the fixed atlas centre. A shared endpoint can arise by different mechanisms. The 6FML structure uses human histones and synthetic DNA. The Ct dyad tracks use Drosophila histones and yeast DNA.</p>
       <p><a href={"https://doi.org/"+idea.doi} target="_blank" rel="noreferrer">{idea.evidence} ↗</a></p>
       {index===1&&<p><a target="_blank" rel="noreferrer" href="https://doi.org/10.1016/j.molcel.2025.10.010">Shukla et al. (2025) tested DNA bendability inside the nucleosome. ↗</a></p>}
       <button className="linker" onClick={()=>go(4)}>Compare mechanical outcomes <ChevronRight size={16}/></button>
@@ -235,7 +236,7 @@ function RecordView({m,e,state,update,select,go}:Pane&{state:RecordState;update:
       "Reference window (sacCer3, 1-based inclusive) "+interval(e.l),"Atlas centre "+coord(e.l),
       "Source archive SHA-256 "+m.data.archive,"User checklist only. No automatic verification.",
       ...checks.map(([a,b],i)=>(state.confirmed[i]?"[x] ":"[ ] ")+a+" — "+b),
-      "Review notes",state.note||"No entry","Conditions   dyad   mock   mock minus active (bp)   control",
+      "Review notes",state.note||"No entry","CtINO80ΔN uses Drosophila histones on yeast DNA at 4 h and 8 h. Cross-histone overlap alone cannot establish specificity.","Conditions   dyad   mock   mock minus active (bp)   control",
       ...e.rows.map(t=>[lineName(t),t.d??"NA",t.m??"NA",t.delta??"NA",control(t)].join("\t"))];
     download("SPARK_"+e.l.id+"_pilot_review.txt",report.join("\n"));
   }
@@ -253,7 +254,7 @@ function RecordView({m,e,state,update,select,go}:Pane&{state:RecordState;update:
     <aside className="stack">
       <section className="sheet pad">
         <div className="eyeline">Proposed pilot panel</div><h2>One verified native construct first</h2>
-        <p>Start with yeast Chd1. Compare CtINO80ΔN next and yeast Isw2 on the same DNA. Keep the two Ct examples together when asking how mock separation changes the interpretation.</p>
+        <p>Start with yeast Chd1. Compare CtINO80ΔN next and yeast Isw2 using the same DNA and histone preparation for all three enzymes. Test a histone swap separately. Keep the two Ct examples together when asking how mock separation changes the interpretation.</p>
         {m.examples.map(r=><button key={r.l.id} className="option" aria-pressed={r===e} onClick={()=>select(r)}><b>{r.l.id}</b><span>{role(m,r)}</span><ChevronRight size={15}/></button>)}
         <p>Widom 601 is a strong positioning reference. Check the exact SWH1 +1 sequence and both sets of flanks before treating either as a length-matched control.</p>
       </section>
@@ -314,7 +315,7 @@ function Workspace({m}:{m:Model}) {
     {view===5&&<RecordView {...props} state={records[e.l.id]??{confirmed:[],note:""}} update={val=>setRecords(r=>({...r,[e.l.id]:val}))}/>}
     <details className="provenance"><summary>Data and definitions · {m.data.tracks.length} BED/RDS pairs · {fmt(m.count)} dyad calls</summary>
       <p>The atlas contains {m.conditions} remodeler tracks and {m.data.tracks.length-m.conditions} controls. Each 1 bp BED interval is counted once. Its end is the 1-based dyad coordinate. Gene boundaries follow the UCSC sacCer3 SGD annotation. A centre can fall between genes while part of its core overlaps one.</p>
-      <p>U means the filename has no time suffix. The sc and hs labels refer to yeast and human histones on yeast DNA. The 4 h Ct tracks use the dm_sc label. Verify its composition. The 8 h filenames do not assign histones. RSC scz has no assigned control.</p>
+      <p>U means the filename has no time suffix. The sc and hs labels refer to yeast and human histones on yeast DNA. Ct identifies the fungal enzyme. All four 4 h and both 8 h CtINO80ΔN samples use Drosophila histones (dm) on yeast DNA. Only the four 4 h samples have filename-matched mocks. RSC scz has no assigned control.</p>
       <p>For each condition, select the closest call to the atlas centre and then the nearest available dyad in that row’s assigned mock. Break exact ties towards the lower coordinate. Whole-chromosome searches can return distant calls. Mock samples underwent the incubation without remodeler. The archive has no separate untreated salt-gradient baseline.</p>
       <p>The primary question concerns remodeler-dependent sequence preference. The atlas alone cannot identify occupancy, independent replication, a trajectory or a mechanical phenotype. Use the same verified DNA and matched controls for those tests.</p>
       <code>Archive SHA-256 · {m.data.archive}</code>

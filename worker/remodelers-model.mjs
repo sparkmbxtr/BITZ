@@ -4,7 +4,10 @@ export function dyadModel(data) {
   const catalog = [];
   function track(i, name, set, condition, mock = null, pairing = "unpaired") {
     // Use the 28 condition indices. Raw track indices include controls and exceed 31.
-    catalog.push({i,name,set,condition,mock,pairing,bit:1<<catalog.length});
+    // Ct is the enzyme series. All six Ct samples use Drosophila histones on yeast DNA.
+    const histone=set==="Ct"?"dm":set==="scz"?"sc":set;
+    const histoneName={dm:"Drosophila",sc:"Yeast",hs:"Human"}[histone];
+    catalog.push({i,name,set,histone,histoneName,condition,mock,pairing,bit:1<<catalog.length});
   }
   ["Low · 50 nM","Low · 100 nM","High · 50 nM","High · 100 nM"].forEach((condition,i)=>
     track(i,"CtINO80ΔN","Ct",condition+" · 4 h",i+6,"matched"));
@@ -146,9 +149,10 @@ export function dyadModel(data) {
     });
     return hits;
   }
-  function leaders(span,distinct=true){
-    return [...new Set(catalog.map(t=>t.name))].map(enzyme=>{
-      const rows=catalog.filter(t=>t.name===enzyme);
+  function leaders(span,distinct=true,histone=""){
+    const scope=catalog.filter(t=>!histone||t.histone===histone);
+    return [...new Set(scope.map(t=>t.name))].map(enzyme=>{
+      const rows=scope.filter(t=>t.name===enzyme);
       const ranked=rankHits(scan(rows,"","overlap",span).hits,"span",distinct);
       const best=ranked.filter(h=>h.rank===1);
       return {enzyme,rows,best};

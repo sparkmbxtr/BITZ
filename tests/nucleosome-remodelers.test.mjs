@@ -28,6 +28,8 @@ test("Remodelers is a protected tab with a fixed return path, including a direct
   assert.match(html,/data-workspace="remodelers"/);
   assert.match(html,/id="tab-remodelers" href="\/remodelers" aria-current="page"/);
   assert.match(html,/data-v="hs".*Human/);
+  assert.match(html,/data-v="dm".*Drosophila/);
+  assert.doesNotMatch(html,/histones unspecified/);
   for(const key of ["matchMode","matchSpan","rankBy","mapCt","rankRows","evidence","controlKey","extraCsv"])
     assert.ok(html.includes('id="'+key+'"'));
   assert.doesNotMatch(html,/include ct series|includect|id="ct"|\$\("ct"\)/i);
@@ -181,4 +183,17 @@ test("non-overlap keeps the strongest interval, allows adjacent windows and neve
   const reduced=rankHits(list.slice(),"span",true);
   assert.deepEqual(reduced.map(h=>[h.c,h.start,h.rank,h.index]),[["I",21,1,0],["II",21,1,1],["I",27,3,2]]);
   assert.equal(rankHits(list.slice(),"span",false).length,5);
+});
+
+test("histone scope keeps all six Ct tracks together without inferring an 8 h mock",()=>{
+  const {catalog,leaders}=dyadModel({tracks:fixtureTracks(),lengths:{I:2000}});
+  const dm=catalog.filter(t=>t.histone==="dm");
+  assert.deepEqual(dm.map(t=>t.i),[0,1,2,3,4,5]);
+  assert.ok(dm.every(t=>t.name==="CtINO80ΔN"&&t.histoneName==="Drosophila"));
+  assert.deepEqual(dm.map(t=>t.mock),[6,7,8,9,null,null]);
+  for(const [hist,n] of [["dm",6],["hs",10],["sc",12],["",28]]){
+    const rows=leaders(5,true,hist).flatMap(r=>r.rows);
+    assert.equal(rows.length,n);
+    assert.ok(rows.every(t=>!hist||hist===t.histone));
+  }
 });

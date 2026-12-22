@@ -12,7 +12,7 @@ const arms = [
   },
   {
     label: "Active", step: "Remodel", cue: "ATP, Mg²⁺ and enzyme",
-    detail: "Test ScChd1 first, then CtINO80ΔN and yeast Isw2 separately on the same DNA. Compare each reaction with its own time-matched mock.",
+    detail: "Test ScChd1 first, then CtINO80ΔN and yeast Isw2 separately on the same DNA with the same histone preparation. The existing Ct maps use Drosophila histones. Compare each reaction with its own time-matched mock.",
   },
 ];
 
