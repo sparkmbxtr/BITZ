@@ -1,6 +1,7 @@
 // Only the SPARK host serves these routes. The model never enters the public assets directory.
 import {labTag} from "./lab-policy.mjs";
-import {LAB_RELEASE,readLabStatus,accessLabel,monitorIdentity,loginPage,labSession,monitorSession} from "./nucleosome-auth.mjs";
+import {ADDITIONAL_ENROLLMENT,verifyExtraMonitorPassword} from "./monitor-extra-password.mjs";
+import {verifyMonitorPassword,LAB_RELEASE,readLabStatus,accessLabel,monitorIdentity,loginPage,labSession,monitorSession} from "./nucleosome-auth.mjs";
 import {trackLogin,deviceLabel} from "./monitor-logins.mjs";
 import {withLoginControls} from "./monitor-login-panel.mjs";
 const expected=LAB_RELEASE;
@@ -16,22 +17,58 @@ async function identity(request,env){
  const current=await trackLogin(env,{...token,op:"visit",device:deviceLabel(request)});
  return current?.lab?{...current,...token}:null;
 }
+function stopConfigured(env){
+ const normalize=value=>value.normalize("NFKC").replace(/[\p{Cf}\p{Z}\s]/gu,"").toLowerCase();
+ const secret=env.LAB_STOP_PASSWORD;
+ return typeof secret==="string"&&secret.length<=256&&!!normalize(secret)&&
+  normalize(secret)!==normalize(env.LAB_PASSWORD||"")&&secret!==env.DASHBOARD_SESSION_SECRET;
+}
+async function viewerStop(request,env,state,self){
+ const denied=()=>response("Sperrpasswort nicht akzeptiert.",403);
+ if(!self.lab||self.owner||!state.enabled||!stopConfigured(env))return denied();
+ if(request.headers.get("content-type")?.split(";",1)[0]!=="application/x-www-form-urlencoded"||!request.body)return denied();
+ const reader=request.body.getReader(),buffer=new Uint8Array(4096);
+ let n=0;
+ while(true){
+  const {done,value}=await reader.read();
+  if(done)break;
+  if(n+value.length>buffer.length){await reader.cancel();return response("Zu lang",413);}
+  buffer.set(value,n);n+=value.length;
+ }
+ const input=new URLSearchParams(new TextDecoder().decode(buffer.subarray(0,n))).get("password");
+ if(!input||input.length>256)return denied();
+ const hash=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
+ const address=request.headers.get("CF-Connecting-IP")||"unknown";
+ const bucket=Array.from(await hash(env.DASHBOARD_SESSION_SECRET+"|viewer-stop|"+address)).join("-");
+ for(const digest of [bucket,"viewer-stop:"+self.digest]){
+  if(!await trackLogin(env,{op:"lab-limit",digest}))return response("Zu viele Versuche.",429);
+ }
+ const a=await hash(input),b=await hash(env.LAB_STOP_PASSWORD);
+ let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
+ if(diff||await verifyMonitorPassword(input,env.NUCLEOSOME_PASSWORD_HASH||env.DASHBOARD_PASSWORD_HASH||"")||
+    await verifyExtraMonitorPassword(input,env)||await verifyExtraMonitorPassword(input,env,ADDITIONAL_ENROLLMENT))return denied();
+ const result=await trackLogin(env,{op:"lab-stop",viewerStop:true,digest:self.digest,epoch:state.epoch,tag:await labTag(env)});
+ if(!result)return denied();
+ return response(null,204,{"Set-Cookie":labSession.expiredCookie()});
+}
 function controls(state){
  const button=(op,title,color="#326c54")=>`<form method="post" action="/lab/${op}"><input type="hidden" name="epoch" value="${state.epoch}"><button style="width:100%;margin:12px 0;padding:14px;background:${color};color:white;font-weight:bold">${title}</button></form>`;
- if(state.mode==="stopped")return `<p>The model is closed. Prior access passwords remain disabled.</p>`+button("private","Reopen for me only")+ '<form method="post" action="/lab/logout"><button>Sign out</button></form>';
- return button("stop","Stop lab","#ad3434")+(state.mode==="owner"?(state.available&&state.ready?button("open","Enable the new password"):"<p>Only you can open the model. Change the LAB_PASSWORD secret before enabling access.</p>"):"");
+ if(state.mode==="stopped")return "<p>The model is closed. Prior access passwords remain disabled.</p>"+button("private","Reopen for me only");
+ const revoke=state.mode==="open"?button("disable","Disable all privileged access","#98411f")+"<p>Ends all lab guest sessions and disables their password. Your owner session stays active.</p>":"";
+ return revoke+button("stop","Stop lab","#ad3434")+(state.mode==="owner"?(state.available&&state.ready?button("open","Enable the new password"):"<p>Only you can open the model. Change the LAB_PASSWORD secret before enabling access.</p>"):"");
 }
 function consolePage(self,state,guest){
  const {ready}=state;
+ const stopped=state.mode==="stopped";
  return withLoginControls(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SPARK · Lab access</title><style>
  body{margin:0;background:#10181f;color:#eef6f5;font:16px/1.6 system-ui}main{max-width:760px;margin:6vh auto;padding:20px}a{color:#ade4d7;margin-right:12px}section{border:1px solid #496463;border-radius:14px;padding:20px;margin-top:24px}input{width:100%;margin-bottom:20px}button{color:white;background:#235946;padding:10px;border:0;border-radius:6px;cursor:pointer}small{color:#9bcfc4}
- </style></head><body data-workspace><main><nav class="workspace-tabs"><a href="/">SPARK</a><a href="/lab">Viewer</a></nav>
+ </style></head><body data-workspace><main><nav class="workspace-tabs"><a href="/">SPARK</a>${stopped?"":'<a href="/lab">Viewer</a>'}</nav>
  <section><small>OWNER ACCESS</small><h1>Transformation Lab</h1>${controls(state)}
- <p>${ready?'<a href="/lab">Open the model</a> <a href="/lab/model.glb">Download GLB</a>':'Install the private model package to activate the viewer.'}</p>
+ <p>${stopped?"":ready?'<a href="/lab">Open the model</a> <a href="/lab/model.glb">Download GLB</a>':'Install the private model package to activate the viewer.'}</p>
  <p>${guest?'Access secret configured.':'Access is off. Set LAB_PASSWORD as a Cloudflare secret on the spark Worker.'}</p>
- <p>Use Logins to end one session or all lab guests. The viewer checks access every two seconds. Previously copied files cannot be recalled.</p>
- <details ${ready?'':'open'}><summary>Install private model</summary><p>Only the package matching this release is accepted.</p>
- <form enctype="multipart/form-data" method="post" action="/lab/install"><input name="package" type="file" accept=".lab" required><button>Install package</button></form></details></section></main></body></html>`,self);
+ <p>Use Logins to end an individual session. Stop lab closes the viewer for everyone. The viewer checks access every two seconds. Previously copied files cannot be recalled.</p>
+ <details ${stopped?"hidden":ready?'':'open'}><summary>Install private model</summary><p>Only the package matching this release is accepted.</p>
+ <form enctype="multipart/form-data" method="post" action="/lab/install"><input name="package" type="file" accept=".lab" required><button>Install package</button></form></details></section></main></body></html>`,self,{adminPage:true});
 }
 export async function routeLab(request,env){
  const url=new URL(request.url),path=url.pathname;
@@ -39,29 +76,31 @@ export async function routeLab(request,env){
  const page=path==="/lab"||path==="/lab/"||path==="/lab/owner";
  try{
   const post=request.method==="POST";
-  if(post? !["/lab/logout","/lab/install","/lab/stop","/lab/private","/lab/open"].includes(path):!["GET","HEAD"].includes(request.method))return response("Method not allowed",405);
+  if(post? !["/lab/viewer-stop","/lab/logout","/lab/install","/lab/stop","/lab/disable","/lab/private","/lab/open"].includes(path):!["GET","HEAD"].includes(request.method))return response("Method not allowed",405);
   if(post&&request.headers.get("origin")!==url.origin)return response("Forbidden",403);
   const state=await readLabStatus(env);
   if(page&&!post&&request.headers.get("X-Access-State")==="1")return response(JSON.stringify({label:accessLabel(state)}),200,{"Content-Type":"application/json"});
   const self=await identity(request,env);
   if(!self)return page?response(loginPage(request,true,state)):response("Sign in required",401);
   const store=env.CONTEXT_LOG.getByName("nucleosome-progress");
-  if(post&&["/lab/stop","/lab/private","/lab/open"].includes(path)){
+  if(post&&path==="/lab/viewer-stop")return await viewerStop(request,env,state,self);
+  if(post&&["/lab/stop","/lab/disable","/lab/private","/lab/open"].includes(path)){
    if(!self.owner)return response("Forbidden",403);
    const op="lab-"+path.slice(5);
-   const epoch=op==="lab-stop"?null:Number((await request.formData()).get("epoch")??-1);
+   const epoch=op==="lab-stop"||op==="lab-disable"?null:Number((await request.formData()).get("epoch")??-1);
    const result=await trackLogin(env,{op,epoch,digest:self.digest,tag:await labTag(env)});
    if(!result)return response("Access unchanged. Refresh the password page.",409);
-   return redirect(op==="lab-stop"?"/lab":"/lab/owner");
+   return redirect("/lab/owner");
   }
   if(path==="/lab/logout"&&post){
    await trackLogin(env,{op:"logout",digest:self.digest});
    return response(null,303,{"Location":"/lab","Set-Cookie":monitorSession.expiredCookie()});
   }
+  if(path==="/lab/owner")return self.owner?response(consolePage(self,state,!!env.LAB_PASSWORD)):response("Forbidden",403);
   if(state.mode==="stopped"||(!self.owner&&!state.enabled)){
-   return page?response(loginPage(request,true,state,self.owner?controls(state):"")):response("Access closed.",403);
+   return page?response(loginPage(request,true,state,self.owner?'<a href="/lab/owner" style="color:#ade4d7">Admin</a>':"")):response("Access closed.",403);
   }
-  if(path==="/lab/session")return response(JSON.stringify({id:self.id,owner:self.owner,epoch:state.epoch}),200,{"Content-Type":"application/json"});
+  if(path==="/lab/session")return response(JSON.stringify({id:self.id,owner:self.owner,epoch:state.epoch,viewerStop:!!self.lab&&stopConfigured(env)}),200,{"Content-Type":"application/json"});
   if(path==="/lab/live"){
    if(request.headers.get("Origin")!==url.origin||request.headers.get("Upgrade")?.toLowerCase()!=="websocket")return response("Forbidden",403);
    return store.fetch(new Request(url,{headers:{Upgrade:"websocket","X-Lab-Digest":self.digest}}));
@@ -89,7 +128,6 @@ export async function routeLab(request,env){
    await store.installLab(expected,data);
    return redirect("/lab");
   }
-  if(path==="/lab/owner")return response(consolePage(self,state,!!env.LAB_PASSWORD));
   const glb=path==="/lab/model.glb";
   if(!glb&&!page)return response("Not found",404);
   const data=await store.readLab(expected,self.digest,glb,state.epoch);

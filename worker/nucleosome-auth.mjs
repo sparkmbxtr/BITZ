@@ -80,7 +80,7 @@ export async function manageLogins(request,env){
   }catch{return reply({error:"Login records unavailable."},503);}
 }
 
-export const LAB_RELEASE="fdcfbff3b617d39fa09e73a721d2510e5ec5ddb254e791b1500c1463538b03d1";
+export const LAB_RELEASE="4b80f773906571b17872e5b2f7b03b0c42e5ca159e23aa3914924cfdd3849a93";
 export async function readLabStatus(env){
   const tag=await labTag(env);
   const state=await trackLogin(env,{op:"lab-state",tag});

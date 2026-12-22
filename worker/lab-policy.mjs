@@ -17,12 +17,18 @@ export function labPolicy(sql,event,now=Date.now()){
   run("INSERT OR IGNORE INTO lab_credential_tags VALUES(?,0)",tag);
   return true;
  }
- if(!first("SELECT 1 FROM monitor_sessions WHERE digest=? AND kind='main' AND ended IS NULL AND expires>?",event.digest,now))return null;
- if(op==="lab-stop"){
+ // Only the server-side viewer password handler can set viewerStop. Recheck
+ // the active row and generation inside the transaction that closes the lab.
+ const actor=first("SELECT kind FROM monitor_sessions WHERE digest=? AND ended IS NULL AND expires>?",event.digest,now);
+ if(event.viewerStop){
+  if(op!=="lab-stop"||actor?.kind!=="lab"||current.mode!=="open"||event.epoch!==current.epoch||!valid||retired)return null;
+ }else if(actor?.kind!=="main")return null;
+ if(op==="lab-stop"||op==="lab-disable"){
+  if(op==="lab-disable"&&current.mode!=="open")return null;
   if(valid)run("INSERT OR IGNORE INTO lab_credential_tags VALUES(?,1)",tag);
   run("UPDATE lab_credential_tags SET retired=1");
   run("UPDATE monitor_sessions SET ended=?,reason='revoked' WHERE kind='lab' AND ended IS NULL",now);
-  if(current.mode!=="stopped")run("UPDATE lab_policy SET mode='stopped',epoch=epoch+1 WHERE singleton=1");
+  if(current.mode!=="stopped")run("UPDATE lab_policy SET mode=?,epoch=epoch+1 WHERE singleton=1",op==="lab-disable"?"owner":"stopped");
  }else{
   if(event.epoch!==current.epoch)return null;
   if(op==="lab-private"&&current.mode==="stopped"){

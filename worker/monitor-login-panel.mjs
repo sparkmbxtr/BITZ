@@ -141,10 +141,6 @@ function ownerDialog(markup){
     $("newGuest").hidden=false;$("newGuest").required=true;
     $("confirm").textContent="Save guest password";$("newGuest").focus();
   };
-  const labs=document.createElement("button");
-  labs.textContent="End lab guests";labs.type="button";labs.className="danger";
-  labs.onclick=()=>ask("lab-guests","End all lab guest sessions?");
-  $("all").before(labs);
   $("all").onclick=()=>ask("others","End every session except this browser?");
   $("prompt").onsubmit=async e=>{
     e.preventDefault();
@@ -163,11 +159,14 @@ function ownerDialog(markup){
   };
 }
 
-export function withLoginControls(html,identity){
-  const tools='<div class="session-links">'+(identity.owner?'<button type="button" onclick="location.assign(&quot;/lab/owner&quot;)">Lab controls</button><button id="show-logins" type="button" aria-haspopup="dialog">Logins</button>':'')+
+export function withLoginControls(html,identity,{adminPage=false}={}){
+  const manage=identity.owner && adminPage;
+  const adminButton=manage?'<button id="show-logins" type="button" aria-haspopup="dialog">Logins</button>':
+    '<button id="show-logins" type="button" onclick="location.assign(&quot;/lab/owner&quot;)">Admin</button>';
+  const tools='<div class="session-links">'+(identity.owner?adminButton:'')+
     '<button type="button" id="end-here">Sign out</button></div></div>';
   const scripts='<script type="module">('+accountBar.toString()+')('+JSON.stringify(identity.id)+');'+
-    (identity.owner?'('+ownerDialog.toString()+')('+JSON.stringify(panel)+');':'')+'</script>';
+    (manage?'('+ownerDialog.toString()+')('+JSON.stringify(panel)+');':'')+'</script>';
   return html.replace("</head>",()=>'<style>'+barCSS+'</style></head>')
     .replace('<nav class="workspace-tabs"','<div class="session-bar"><nav class="workspace-tabs"')
     .replace("</nav>",()=>"</nav>"+tools).replace("</body>",()=>scripts+"</body>");

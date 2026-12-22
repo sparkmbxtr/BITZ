@@ -22,7 +22,7 @@ export class MonitorLogins {
       exec("INSERT INTO lab_limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1",e.digest,now+900000);
       return get("SELECT attempts FROM lab_limits WHERE bucket=?",e.digest).attempts<=8;
     }
-    if(["lab-state","lab-stop","lab-private","lab-open"].includes(e.op))return labPolicy(this.sql,e,now);
+    if(["lab-state","lab-disable","lab-stop","lab-private","lab-open"].includes(e.op))return labPolicy(this.sql,e,now);
     let r=find();
     const insert=(kind)=>{
       exec("DELETE FROM monitor_sessions WHERE started < ?",now-30*day);
