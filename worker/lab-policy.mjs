@@ -24,6 +24,7 @@ export function labPolicy(sql,event,now=Date.now()){
   if(op!=="lab-stop"||actor?.kind!=="lab"||current.mode!=="open"||event.epoch!==current.epoch||!valid||retired)return null;
  }else if(actor?.kind!=="main")return null;
  if(op==="lab-stop"||op==="lab-disable"){
+  if(event.epoch!==current.epoch||current.mode==="stopped")return null;
   if(op==="lab-disable"&&current.mode!=="open")return null;
   if(valid)run("INSERT OR IGNORE INTO lab_credential_tags VALUES(?,1)",tag);
   run("UPDATE lab_credential_tags SET retired=1");

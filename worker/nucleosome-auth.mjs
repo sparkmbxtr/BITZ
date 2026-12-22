@@ -80,13 +80,22 @@ export async function manageLogins(request,env){
   }catch{return reply({error:"Login records unavailable."},503);}
 }
 
-export const LAB_RELEASE="4b80f773906571b17872e5b2f7b03b0c42e5ca159e23aa3914924cfdd3849a93";
+export const LAB_RELEASE="78c58c46906e81283d1a3e333a11a2722bc74b9cb51af01a12c4b94870cdd533";
+const PREVIOUS_LAB_RELEASE="4b80f773906571b17872e5b2f7b03b0c42e5ca159e23aa3914924cfdd3849a93";
+// Keep the installed version available while the owner uploads the updated private viewer.
+async function installedLab(env){
+  const store=env.CONTEXT_LOG?.getByName("nucleosome-progress");
+  for(const revision of [LAB_RELEASE,PREVIOUS_LAB_RELEASE]){
+    if(await store?.hasLab?.(revision))return revision;
+  }
+  return null;
+}
 export async function readLabStatus(env){
   const tag=await labTag(env);
   const state=await trackLogin(env,{op:"lab-state",tag});
   if(!state)throw Error("Unavailable");
-  const ready=!!(await env.CONTEXT_LOG?.getByName("nucleosome-progress")?.hasLab?.(LAB_RELEASE));
-  return {...state,ready,enabled:state.mode==="open"&&ready&&state.available};
+  const revision=await installedLab(env),ready=!!revision;
+  return {...state,revision,ready,enabled:state.mode==="open"&&ready&&state.available};
 }
 export function accessLabel(state){
  return state?.enabled?"Access Status: Restricted":"Access Status: PAGE REMOVED";
@@ -195,7 +204,7 @@ export async function routeMonitorAuth(request, env) {
   let landing=destination;
   if(kind!=="main"&&(view==="lab"||view==="lab-owner"))landing="/";
   if(kind==="main"&&labHost&&!view&&type!=="application/json"){
-    try{if(await env.CONTEXT_LOG?.getByName("nucleosome-progress")?.hasLab(LAB_RELEASE))landing="/lab"}catch{/* Preserve the monitor if the model is unavailable. */}
+    try{if(await installedLab(env))landing="/lab"}catch{/* Preserve the monitor if the model is unavailable. */}
   }
   return type === "application/json" ? reply({ authorized: true, session_days: 7 }, 200, { "Set-Cookie": cookie })
     : new Response(null, { status: 303, headers: { ...headers, "Set-Cookie": cookie, Location: landing } });

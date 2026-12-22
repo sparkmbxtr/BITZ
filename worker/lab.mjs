@@ -23,19 +23,23 @@ function stopConfigured(env){
  return typeof secret==="string"&&secret.length<=256&&!!normalize(secret)&&
   normalize(secret)!==normalize(env.LAB_PASSWORD||"")&&secret!==env.DASHBOARD_SESSION_SECRET;
 }
-async function viewerStop(request,env,state,self){
- const denied=()=>response("Sperrpasswort nicht akzeptiert.",403);
- if(!self.lab||self.owner||!state.enabled||!stopConfigured(env))return denied();
- if(request.headers.get("content-type")?.split(";",1)[0]!=="application/x-www-form-urlencoded"||!request.body)return denied();
+async function readStopForm(request){
+ if(request.headers.get("content-type")?.split(";",1)[0]!=="application/x-www-form-urlencoded")return null;
+ if(!request.body)return new URLSearchParams();
  const reader=request.body.getReader(),buffer=new Uint8Array(4096);
  let n=0;
  while(true){
   const {done,value}=await reader.read();
   if(done)break;
-  if(n+value.length>buffer.length){await reader.cancel();return response("Zu lang",413);}
+  if(n+value.length>buffer.length){await reader.cancel();return null;}
   buffer.set(value,n);n+=value.length;
  }
- const input=new URLSearchParams(new TextDecoder().decode(buffer.subarray(0,n))).get("password");
+ return new URLSearchParams(new TextDecoder().decode(buffer.subarray(0,n)));
+}
+async function viewerStop(request,env,state,self){
+ const denied=()=>response("Sperrpasswort nicht akzeptiert.",403);
+ if(!self.lab||self.owner||!state.enabled||!stopConfigured(env))return denied();
+ const input=(await readStopForm(request))?.get("password");
  if(!input||input.length>256)return denied();
  const hash=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
  const address=request.headers.get("CF-Connecting-IP")||"unknown";
@@ -50,6 +54,46 @@ async function viewerStop(request,env,state,self){
  const result=await trackLogin(env,{op:"lab-stop",viewerStop:true,digest:self.digest,epoch:state.epoch,tag:await labTag(env)});
  if(!result)return denied();
  return response(null,204,{"Set-Cookie":labSession.expiredCookie()});
+}
+// The installed viewer also posts an empty form to /lab/stop. A first
+// click can only display this prompt, even on an already-open viewer.
+function confirmOwnerAction(op,state,status=200,message=""){
+ const stop=op==="lab-stop";
+ const title=stop?"Stop lab":"Disable all privileged access";
+ const effect=stop?"This closes the lab for everyone, including you, until you reopen it.":"This signs out all lab guests and disables their access phrase. You stay signed in.";
+ return response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · SPARK</title>
+ <style>
+ *{box-sizing:border-box}body{margin:0;padding:16px;background:#10181f;color:#eef6f5;font:16px/1.5 system-ui}
+ main{max-width:460px;margin:8vh auto;border:1px solid #496463;border-radius:14px;padding:24px}
+ h1{font-size:24px;line-height:1.2;margin:12px 0}small,a{color:#ade4d7}
+ input,button,a{font:inherit;border-radius:7px;padding:12px}input{width:100%;margin:6px 0 20px;background:#0b141a;border:1px solid #70908e;color:white}
+ footer{display:flex;gap:12px;align-items:center;flex-wrap:wrap}a{text-align:center;background:#253841}button{border:none;background:#ad3434;color:white;font-weight:600;cursor:pointer;flex:auto}
+ [role=alert]{color:#ffb5a7}
+ </style></head><body><main><small>SPARK / TRANSFORMATION LAB</small>
+ <h1>${title}?</h1><p>${effect} You will need a new guest phrase to restore shared access.</p>
+ ${message?'<p role="alert">'+message+'</p>':""}
+ <form method="post" action="/lab/${stop?"stop":"disable"}" autocomplete="off">
+ <input type="hidden" name="epoch" value="${state.epoch}">
+ <label for="phrase">SPARK owner access phrase</label>
+ <input id="phrase" name="password" type="password" required autofocus autocomplete="off" autocapitalize="off" spellcheck="false">
+ <footer><a href="/lab/owner">Cancel</a><button type="submit">${stop?"Stop lab for everyone":"Disable guest access"}</button></footer>
+ </form></main></body></html>`,status);
+}
+async function ownerShutdown(request,env,state,self,op){
+ const form=await readStopForm(request);
+ if(!form)return response("Invalid form",400);
+ if(!form.has("password"))return confirmOwnerAction(op,state);
+ if(form.get("epoch")!==String(state.epoch))return response("Access changed. Return to the owner console.",409);
+ const digest="owner-shutdown:"+self.digest;
+ if(!await trackLogin(env,{op:"lab-limit",digest}))
+  return confirmOwnerAction(op,state,429,"Too many attempts. Try again in 15 minutes.");
+ const hash=env.NUCLEOSOME_PASSWORD_HASH||env.DASHBOARD_PASSWORD_HASH||"";
+ if(form.getAll("password").length!==1||!await verifyMonitorPassword(form.get("password"),hash))
+  return confirmOwnerAction(op,state,403,"Access phrase not accepted. No changes were made.");
+ await trackLogin(env,{op:"lab-success",digest});
+ const result=await trackLogin(env,{op,epoch:state.epoch,digest:self.digest,tag:await labTag(env)});
+ return result?redirect("/lab/owner"):response("Access changed. Return to the owner console.",409);
 }
 function controls(state){
  const button=(op,title,color="#326c54")=>`<form method="post" action="/lab/${op}"><input type="hidden" name="epoch" value="${state.epoch}"><button style="width:100%;margin:12px 0;padding:14px;background:${color};color:white;font-weight:bold">${title}</button></form>`;
@@ -66,8 +110,8 @@ function consolePage(self,state,guest){
  <section><small>OWNER ACCESS</small><h1>Transformation Lab</h1>${controls(state)}
  <p>${stopped?"":ready?'<a href="/lab">Open the model</a> <a href="/lab/model.glb">Download GLB</a>':'Install the private model package to activate the viewer.'}</p>
  <p>${guest?'Access secret configured.':'Access is off. Set LAB_PASSWORD as a Cloudflare secret on the spark Worker.'}</p>
- <p>Use Logins to end an individual session. Stop lab closes the viewer for everyone. The viewer checks access every two seconds. Previously copied files cannot be recalled.</p>
- <details ${stopped?"hidden":ready?'':'open'}><summary>Install private model</summary><p>Only the package matching this release is accepted.</p>
+ <p>Use Logins to end an individual session. Both shutdown controls require your SPARK owner access phrase. Stop lab closes the viewer for everyone. The viewer checks access every two seconds. Previously copied files cannot be recalled.</p>
+ <details ${stopped?"hidden":state.revision===expected?'':'open'}><summary>Install private model</summary><p>Only the current release package is accepted.</p>
  <form enctype="multipart/form-data" method="post" action="/lab/install"><input name="package" type="file" accept=".lab" required><button>Install package</button></form></details></section></main></body></html>`,self,{adminPage:true});
 }
 export async function routeLab(request,env){
@@ -87,7 +131,8 @@ export async function routeLab(request,env){
   if(post&&["/lab/stop","/lab/disable","/lab/private","/lab/open"].includes(path)){
    if(!self.owner)return response("Forbidden",403);
    const op="lab-"+path.slice(5);
-   const epoch=op==="lab-stop"||op==="lab-disable"?null:Number((await request.formData()).get("epoch")??-1);
+   if(op==="lab-stop"||op==="lab-disable")return await ownerShutdown(request,env,state,self,op);
+   const epoch=Number((await request.formData()).get("epoch")??-1);
    const result=await trackLogin(env,{op,epoch,digest:self.digest,tag:await labTag(env)});
    if(!result)return response("Access unchanged. Refresh the password page.",409);
    return redirect("/lab/owner");
@@ -130,7 +175,7 @@ export async function routeLab(request,env){
   }
   const glb=path==="/lab/model.glb";
   if(!glb&&!page)return response("Not found",404);
-  const data=await store.readLab(expected,self.digest,glb,state.epoch);
+  const data=state.ready?await store.readLab(state.revision,self.digest,glb,state.epoch):null;
   if(!data&&state.ready)return response('Access closed.',403);
   if(!data)return self.owner?redirect("/lab/owner"):response("Model installation pending.",503);
   const split=new DataView(data).getUint32(0,true)+4;
