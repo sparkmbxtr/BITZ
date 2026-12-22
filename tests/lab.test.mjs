@@ -86,7 +86,7 @@ test('Lab guest isolation, owner, installation and revocation',async()=>{
  const old=session(await login(guest)),form=epoch=>new URLSearchParams({epoch})
  assert.equal((await lab('/stop',old,form(0))).status,403)
  assert.equal((await lab('/stop',owner,form(0),'https://wrong.test')).status,403)
- await prompt('/stop',new URLSearchParams()) // Owner's viewer button
+ await prompt('/stop',new URLSearchParams()) // An empty request can only show the confirmation form.
  await prompt('/stop',form(0))
  assert.equal((await lab('/stop',old,confirm(0))).status,403)
  assert.equal((await lab('/stop',owner,confirm(0),'https://wrong.test')).status,403)
@@ -102,7 +102,7 @@ test('Lab guest isolation, owner, installation and revocation',async()=>{
  assert.equal((await lab('/model.glb',owner)).status,403)
  assert.equal((await login(guest)).headers.get('set-cookie'),null)
  assert.doesNotMatch(await (await lab('',owner)).text(),management)
- assert.match(await (await lab('/owner',owner)).text(),/Reopen for me only|Sperrpasswort|viewerStop|\/lab\/(?:viewer-stop|stop|disable)/)
+ assert.match(await (await lab('/owner',owner)).text(),/Reopen for me only/)
  assert((await monitorIdentity(req('/',owner),env)).owner)
  assert.equal((await lab('/private',owner,form(0))).status,409)
  assert.equal((await lab('/private',owner,form(1))).status,303)
