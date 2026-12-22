@@ -1,4 +1,4 @@
-import { labTag, managedLab, labCandidate, labKeyId } from "./lab-policy.mjs";
+import { ownerProof, labTag, labCandidate, labKeyId } from "./lab-policy.mjs";
 import { deviceLabel, trackLogin } from "./monitor-logins.mjs";
 import { passwordVerifierReady, scopedDashboardSession, verifyPassword } from "../lib/dashboard-auth.ts";
 import { ADDITIONAL_ENROLLMENT, verifyExtraMonitorPassword, guestConfigured, addGuestAccess } from "./monitor-extra-password.mjs";
@@ -8,6 +8,21 @@ const headers = { "Cache-Control": "no-store, max-age=0", "X-Content-Type-Option
 // Shared cookie name replaces the previous browser login. Distinct scopes prevent a lab
 // guest from obtaining any monitor, pilot or dashboard authorization.
 export const labSession = scopedDashboardSession("__Host-spark_nucleosome_week", "spark-lab-only-v1", 1/3);
+const labOwnerSession = scopedDashboardSession("__Host-spark_nucleosome_week", "spark-lab-owner-v1", 7);
+async function priorSession(request,secret){
+ return await monitorSession.identify(request,secret)||await labSession.identify(request,secret)||await labOwnerSession.identify(request,secret);
+}
+export async function labOwnerIdentity(request,env){
+ if(new URL(request.url).hostname!=="spark.bioengineering.workers.dev"||!env.DASHBOARD_SESSION_SECRET)return null;
+ const token=await labOwnerSession.identify(request,env.DASHBOARD_SESSION_SECRET);
+ if(!token||token.legacy)return null;
+ const active=await trackLogin(env,{...token,op:"visit",device:deviceLabel(request)});
+ return active?.labOwner?{...token,...active,owner:true}:null;
+}
+export async function matchesLabOwner(env,password){
+ const proof=await ownerProof(env,password);
+ return !!proof&&await trackLogin(env,{op:"lab-owner-match",proof})===true;
+}
 export const monitorPasswordCasePolicy = "saved-lowercase-or-uppercase-v1";
 
 export async function verifyMonitorPassword(supplied, hash) {
@@ -38,7 +53,7 @@ export async function monitorIdentity(request, env) {
   const token=await monitorSession.identify(request,config.secret);
   if(!token)return null;
   const active=await trackLogin(env,{...token,op:"visit",device:deviceLabel(request)});
-  return active && !active.lab ? {...token,...active} : null;
+  return active && !active.lab && !active.labOwner ? {...token,...active} : null;
 }
 
 export async function monitorAuthorized(request,env) {
@@ -48,13 +63,13 @@ export async function monitorAuthorized(request,env) {
 export async function manageLogins(request,env){
   const reply=(data,status=200)=>Response.json(data,{headers,status});
   try {
-    const self=await monitorIdentity(request,env);
+    const self=await monitorIdentity(request,env)||await labOwnerIdentity(request,env);
     if(!self)return reply({error:"Sign in again."},401);
     if(!self.owner)return reply({error:"Access denied."},403);
     const act=(op,fields={})=>trackLogin(env,{op,digest:self.digest,...fields});
     if(request.method==="GET"){
       const rows=await act("list");
-      return rows ? reply({rows,guestReady:await guestConfigured(env)}) : reply({error:"Sign in again."},401);
+      return rows ? reply({rows,guestReady:self.labOwner||await guestConfigured(env)}) : reply({error:"Sign in again."},401);
     }
     if(request.method!=="POST")return reply({error:"Method not allowed."},405);
     if(request.headers.get("origin")!==new URL(request.url).origin)return reply({error:"Origin rejected."},403);
@@ -64,12 +79,14 @@ export async function manageLogins(request,env){
     if(!body || typeof body.target!=="string" || (!["others","add-guest","lab-guests"].includes(body.target) && !/^[a-f0-9-]{36}$/.test(body.target)))
       return reply({error:"Select a session."},400);
     if(body.target===self.id)return reply({error:"Use Sign out to end this session."},400);
-    if(!await verifyMonitorPassword(body.password,configuration(env).hash))
-      return reply({error:"Main password not accepted."},403);
+    if(!(self.labOwner?await matchesLabOwner(env,body.password):await verifyMonitorPassword(body.password,configuration(env).hash)))
+      return reply({error:"Access password not accepted."},403);
     if(body.target==="add-guest"){
+      if(self.labOwner)return reply({error:"Access denied."},403);
       if(await guestConfigured(env))return reply({error:"Guest access is already configured."},409);
       if(typeof body.guest!=="string" || !body.guest.trim() || body.guest.length>256
         || await verifyMonitorPassword(body.guest,configuration(env).hash)
+        || await matchesLabOwner(env,body.guest)
         || await verifyExtraMonitorPassword(body.guest,env))
         return reply({error:"Choose a separate guest password."},400);
       const current=await monitorIdentity(request,env);
@@ -135,7 +152,7 @@ export async function routeMonitorAuth(request, env) {
   const config = configuration(env);
   const reply = (body, status = 200, extra = {}) => Response.json(body, { status, headers: { ...headers, ...extra } });
   if(request.method==="GET" && new URL(request.url).searchParams.get("view")==="current"){
-    try{return reply({id:(await monitorIdentity(request,env))?.id||null});}
+    try{return reply({id:(await monitorIdentity(request,env)||await labOwnerIdentity(request,env))?.id||null});}
     catch{return reply({error:"Unavailable"},503);}
   }
   if (request.method === "GET") return reply({ configured: config.configured, authorized: await monitorAuthorized(request, env), session_days: 7,
@@ -159,7 +176,7 @@ export async function routeMonitorAuth(request, env) {
   }
   if(request.method==="DELETE"){
     try{
-      const self=await monitorIdentity(request,env);
+      const self=await monitorIdentity(request,env)||await labOwnerIdentity(request,env);
       if(self)await trackLogin(env,{op:"logout",digest:self.digest});
     }catch{return reply({error:"Could not sign out. Try again."},503);}
     return reply({locked:true},200,{"Set-Cookie":monitorSession.expiredCookie()});
@@ -174,14 +191,25 @@ export async function routeMonitorAuth(request, env) {
     : await verifyExtraMonitorPassword(password,env) ? "additional"
     : await verifyExtraMonitorPassword(password,env,ADDITIONAL_ENROLLMENT) ? "guest" : null;
   const labHost=new URL(request.url).hostname==="spark.bioengineering.workers.dev";
-  if(!kind && labHost && (managedLab(env)||(typeof env.LAB_PASSWORD==="string" && env.LAB_PASSWORD.trim())) && typeof password==="string" && password.length<=256){
+  if(!kind && labHost && typeof password==="string" && password.length<=256){
     const sha=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
     const bucket=Array.from(await sha(config.secret+"|lab|"+(request.headers.get("CF-Connecting-IP")||"unknown"))).join("-");
     if(!await trackLogin(env,{op:"lab-limit",digest:bucket}))return reply({error:"Too many attempts. Try later."},429);
+    const proof=await ownerProof(env,password);
+    if(proof&&await trackLogin(env,{op:"lab-owner-match",proof})===true){
+      const {cookie,digest,expires}=await labOwnerSession.issue(config.secret);
+      const old=await priorSession(request,config.secret);
+      if(!await trackLogin(env,{op:"start",kind:"lab-owner",digest,expires,proof,previous:old?.digest||null,device:deviceLabel(request)}))
+        return reply({error:"Sign-in unavailable"},503);
+      await trackLogin(env,{op:"lab-success",digest:bucket});
+      const location=view==="lab-owner"?"/lab/owner":"/lab";
+      return type==="application/json"?reply({authorized:false,lab:true,destination:location},200,{"Set-Cookie":cookie})
+        :new Response(null,{status:303,headers:{...headers,"Set-Cookie":cookie,Location:location}});
+    }
     const candidate=await labCandidate(env,password);
     let matched=false;
     if(candidate)matched=await trackLogin(env,{op:"lab-match",...candidate})===true;
-    else{
+    else if(typeof env.LAB_PASSWORD==="string"&&env.LAB_PASSWORD.trim()){
       const a=await sha(password),b=await sha(env.LAB_PASSWORD);
       let delta=0;for(let i=0;i<32;i++)delta|=a[i]^b[i];
       matched=delta===0;
@@ -191,18 +219,18 @@ export async function routeMonitorAuth(request, env) {
       const access=await readLabStatus(env);
       if(!access.enabled)return type==="application/json"?reply({error:"Access closed."},403):new Response(null,{status:303,headers:{...headers,Location:view==="lab"||view==="lab-owner"?"/lab":"/"}});
       const {cookie,digest,expires}=await labSession.issue(config.secret);
-      const old=await monitorSession.identify(request,config.secret)||await labSession.identify(request,config.secret);
+      const old=await priorSession(request,config.secret);
       if(!await trackLogin(env,{op:"start",kind:"lab",...(candidate??{tag:await labTag(env)}),digest,expires,previous:old?.digest||null,device:deviceLabel(request)}))return type==="application/json"?reply({error:"Lab access is closed."},403):new Response(null,{status:303,headers:{...headers,Location:view==="lab"||view==="lab-owner"?"/lab":"/"}});
       return type==="application/json"?reply({authorized:false,lab:true,destination:"/lab"},200,{"Set-Cookie":cookie})
         :new Response(null,{status:303,headers:{...headers,"Set-Cookie":cookie,Location:"/lab"}});
     }
   }
-  if(!kind){
+  if(!kind||(labHost&&(view==="lab"||view==="lab-owner")&&(await readLabStatus(env)).separate)){
     return type === "application/json" ? reply({ error: "Password not accepted" }, 401)
       : new Response(null, { status: 303, headers: { ...headers, Location: destination + "?login=incorrect" } });
   }
   const {cookie,digest,expires}=await monitorSession.issue(config.secret);
-  const prior=await monitorSession.identify(request,config.secret)||await labSession.identify(request,config.secret);
+  const prior=await priorSession(request,config.secret);
   try{
     if(!await trackLogin(env,{op:"start",kind,digest,expires,previous:prior?.digest||null,device:deviceLabel(request)}))
       return reply({error:"Sign-in unavailable"},503);
@@ -210,7 +238,7 @@ export async function routeMonitorAuth(request, env) {
   let landing=destination;
   if(kind!=="main"&&(view==="lab"||view==="lab-owner"))landing="/";
   if(kind==="main"&&labHost&&!view&&type!=="application/json"){
-    try{if(await installedLab(env))landing="/lab"}catch{/* Preserve the monitor if the model is unavailable. */}
+    try{const state=await readLabStatus(env);if(state.ready&&!state.separate)landing="/lab"}catch{/* Preserve the monitor if the model is unavailable. */}
   }
   return type === "application/json" ? reply({ authorized: true, session_days: 7 }, 200, { "Set-Cookie": cookie })
     : new Response(null, { status: 303, headers: { ...headers, "Set-Cookie": cookie, Location: landing } });

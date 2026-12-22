@@ -7,6 +7,8 @@ export function labPolicy(sql,event,now=Date.now()){
  run("INSERT OR IGNORE INTO lab_policy VALUES(1,'open',0)");
  run("CREATE TABLE IF NOT EXISTS lab_credential_tags(tag TEXT PRIMARY KEY,retired INTEGER NOT NULL)");
  run("CREATE TABLE IF NOT EXISTS lab_guest_marker(singleton INTEGER PRIMARY KEY,tag TEXT NOT NULL,proof TEXT NOT NULL,key_id TEXT NOT NULL)");
+ run("CREATE TABLE IF NOT EXISTS lab_owner_marker(singleton INTEGER PRIMARY KEY,proof TEXT NOT NULL)");
+ const owner=first("SELECT proof FROM lab_owner_marker WHERE singleton=1");
  const state=()=>first("SELECT mode,epoch FROM lab_policy WHERE singleton=1");
  const current=state();
  const {op,tag}=event;
@@ -16,7 +18,8 @@ export function labPolicy(sql,event,now=Date.now()){
  const managed=typeof keyId==="string"&&/^[a-f0-9]{64}$/.test(keyId);
  const saved=managed?first("SELECT tag,proof FROM lab_guest_marker WHERE singleton=1 AND key_id=?",keyId):null;
  const matches=()=>!!saved&&saved.tag===tag&&saved.proof===event.proof;
- if(op==="lab-state")return {...current,available:managed?!!saved:valid&&!retired};
+ if(op==="lab-state")return {...current,separate:!!owner,available:managed?!!saved:valid&&!retired};
+ if(op==="lab-owner-match")return !!owner&&owner.proof===event.proof;
  if(op==="lab-match")return managed&&valid&&!retired&&matches();
  if(op==="lab-admit"){
   if(current.mode!=="open"||!valid||retired||(managed&&!matches()))return false;
@@ -25,7 +28,18 @@ export function labPolicy(sql,event,now=Date.now()){
  }
  // Recheck the active owner session in the same transaction as the access change.
  const actor=first("SELECT kind FROM monitor_sessions WHERE digest=? AND ended IS NULL AND expires>?",event.digest,now);
- if(actor?.kind!=="main")return null;
+ // One-time migration while sharing is off. Never fall back to the main
+ // account on a failed credential check or a missing signing key.
+ if(op==="lab-owner-set"){
+  if(owner||actor?.kind!=="main"||current.mode!=="owner"||event.epoch!==current.epoch||
+     !valid||retired||first("SELECT 1 FROM lab_guest_marker WHERE tag=?",tag)||
+     typeof event.proof!=="string"||!/^[a-f0-9]{64}$/.test(event.proof))return null;
+  run("INSERT INTO lab_owner_marker VALUES(1,?)",event.proof);
+  run("INSERT OR REPLACE INTO lab_credential_tags VALUES(?,1)",tag);
+  run("UPDATE lab_policy SET epoch=epoch+1 WHERE singleton=1");
+  return state();
+ }
+ if(actor?.kind!==(owner?"lab-owner":"main"))return null;
  if(op==="lab-save"){
   if(current.mode!=="owner"||event.epoch!==current.epoch||!managed||!valid||retired||
      typeof event.proof!=="string"||!/^[a-f0-9]{64}$/.test(event.proof))return null;
@@ -78,4 +92,10 @@ export async function labCandidate(env,phrase){
  if(!managedLab(env))return null;
  return {keyId:await labKeyId(env),tag:await labTag(env,phrase),
   proof:await keyed(env.LAB_GUEST_KEY,"spark-lab-exact-v1",phrase)};
+}
+
+export async function ownerProof(env,value){
+ if(typeof value!=="string"||!value.trim()||value.length>256||!env.DASHBOARD_SESSION_SECRET||
+    (value!==value.toLowerCase()&&value!==value.toUpperCase()))return null;
+ return keyed(env.DASHBOARD_SESSION_SECRET,"spark-lab-credential-v1",value.toLowerCase());
 }

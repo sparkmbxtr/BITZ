@@ -65,9 +65,9 @@ input{flex:1;min-width:120px;width:100%;font-size:16px}
 <div id="rows"></div></div>
 <footer>
 <form id="prompt" hidden>
-<label for="pw" id="question">Main password</label>
+<label for="pw" id="question">Access password</label>
 <input id="newGuest" type="password" maxlength="256" placeholder="New guest password" aria-label="New guest password" autocomplete="new-password" hidden>
-<div class="buttons"><input id="pw" type="password" maxlength="256" autocomplete="off" placeholder="Main password" required>
+<div class="buttons"><input id="pw" type="password" maxlength="256" autocomplete="off" placeholder="Access password" required>
 <button id="cancel" type="button">Cancel</button><button id="confirm">End session</button></div>
 </form>
 <div role="status" id="msg"></div>
@@ -86,7 +86,7 @@ function ownerDialog(markup){
   const dates=new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",timeZone:"Europe/Berlin"});
   const fmt=t=>dates.format(t);
   const endpoint="/api/nucleosome-logins";
-  const method={lab:"Lab guest",main:"Main",additional:"Additional",guest:"Guest",legacy:"Earlier login"};
+  const method={"lab-owner":"Lab owner",lab:"Lab guest",main:"Main",additional:"Additional",guest:"Guest",legacy:"Earlier login"};
   const add=(parent,tag,text,cls="")=>{
     const el=document.createElement(tag);el.className=cls;el.textContent=text;parent.append(el);return el;
   };
@@ -97,7 +97,7 @@ function ownerDialog(markup){
   }
   function ask(value,description){
     reset();target=value;$("addGuest").hidden=true;$("all").hidden=true;
-    $("question").textContent=description+" Enter the main password to confirm.";
+    $("question").textContent=description+" Enter your access password to confirm.";
     $("confirm").textContent=value==="others"?"End all others":"End session";
     $("prompt").hidden=false;$("pw").focus();
   }

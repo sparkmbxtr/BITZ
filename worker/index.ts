@@ -162,7 +162,7 @@ export class ContextLog extends DurableObject<Env> {
     const state = registry.apply({op:"lab-state"});
     const user = registry.apply({op:"visit", digest});
     if (state.epoch !== epoch || state.mode === "stopped" ||
-        !(user?.owner || (!download && user?.lab && state.mode === "open"))) return null;
+        !((state.separate ? user?.labOwner : user?.owner) || (!download && user?.lab && state.mode === "open"))) return null;
     sql.exec("CREATE TABLE IF NOT EXISTS private_lab(revision TEXT PRIMARY KEY, payload BLOB NOT NULL)");
     return sql.exec<{payload: ArrayBuffer}>("SELECT payload FROM private_lab WHERE revision=?", revision).toArray()[0]?.payload ?? null;
   }
@@ -173,7 +173,7 @@ export class ContextLog extends DurableObject<Env> {
   }
   async monitorLoginEvent(event: Record<string, unknown>) {
     const result = this.ctx.storage.transactionSync(() => new MonitorLogins(this.ctx.storage.sql).apply(event));
-    if ((event.op === "lab-stop" || event.op === "lab-disable") && result) {
+    if ((event.op === "lab-owner-set" || event.op === "lab-stop" || event.op === "lab-disable") && result) {
       for (const ws of this.ctx.getWebSockets(event.op === "lab-disable" ? "lab-guests" : "lab")) {
         try { ws.send("stopped"); ws.close(1000, "Lab closed"); } catch { /* disconnected */ }
       }
@@ -189,10 +189,10 @@ export class ContextLog extends DurableObject<Env> {
     const digest = request.headers.get("X-Lab-Digest");
     const state = registry.apply({op:"lab-state"});
     const user = registry.apply({op:"visit", digest});
-    if (state.mode === "stopped" || !(user?.owner || (user?.lab && state.mode === "open")))
+    if (state.mode === "stopped" || !((state.separate ? user?.labOwner : user?.owner) || (user?.lab && state.mode === "open")))
       return new Response(null, {status:403});
     const pair = new WebSocketPair();
-    this.ctx.acceptWebSocket(pair[1], user.owner ? ["lab"] : ["lab", "lab-guests"]);
+    this.ctx.acceptWebSocket(pair[1], (user.owner || user.labOwner) ? ["lab"] : ["lab", "lab-guests"]);
     return new Response(null, {status:101, webSocket:pair[0]});
   }
   webSocketMessage(ws: WebSocket) { ws.close(1008, "Read only"); }
