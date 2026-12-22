@@ -1,5 +1,6 @@
 // Access tokens stay in the HttpOnly cookie. The private database uses a digest,
 // and the owner panel sees a different, non-authorizing public row ID.
+import {labPolicy} from "./lab-policy.mjs";
 const day=86400000;
 export class MonitorLogins {
   constructor(sql) {
@@ -21,6 +22,7 @@ export class MonitorLogins {
       exec("INSERT INTO lab_limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1",e.digest,now+900000);
       return get("SELECT attempts FROM lab_limits WHERE bucket=?",e.digest).attempts<=8;
     }
+    if(["lab-state","lab-stop","lab-private","lab-open"].includes(e.op))return labPolicy(this.sql,e,now);
     let r=find();
     const insert=(kind)=>{
       exec("DELETE FROM monitor_sessions WHERE started < ?",now-30*day);
@@ -30,6 +32,7 @@ export class MonitorLogins {
     };
     if(e.op==="start"){
       if(r || !["main","additional","guest","lab"].includes(e.kind) || e.expires<=now)return null;
+      if(e.kind==="lab"&&!labPolicy(this.sql,{op:"lab-admit",tag:e.tag},now))return null;
       insert(e.kind);
       if(e.previous && e.previous!==e.digest)
         exec("UPDATE monitor_sessions SET ended=?,reason='replaced' WHERE digest=? AND ended IS NULL AND expires>?",now,e.previous,now);

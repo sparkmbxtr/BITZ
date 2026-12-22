@@ -1,9 +1,10 @@
 // Only the SPARK host serves these routes. The model never enters the public assets directory.
-import {monitorIdentity,loginPage,labSession,monitorSession} from "./nucleosome-auth.mjs";
+import {labTag} from "./lab-policy.mjs";
+import {LAB_RELEASE,readLabStatus,accessLabel,monitorIdentity,loginPage,labSession,monitorSession} from "./nucleosome-auth.mjs";
 import {trackLogin,deviceLabel} from "./monitor-logins.mjs";
 import {withLoginControls} from "./monitor-login-panel.mjs";
-const expected="aecb88e3420d522b7b5aaccdf2d5ea0930b023db7b6f0aa84587548f12d122ed";
-const headers={"Cache-Control":"private, no-store, max-age=0","CDN-Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"same-origin","X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"};
+const expected=LAB_RELEASE;
+const headers={"Cache-Control":"private, no-store, max-age=0","CDN-Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"same-origin","X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'self' wss://spark.bioengineering.workers.dev; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"};
 const response=(body,status=200,extra={})=>new Response(body,{status,headers:{...headers,"Content-Type":"text/html; charset=utf-8",...extra}});
 const redirect=path=>response(null,303,{Location:path});
 async function identity(request,env){
@@ -15,13 +16,19 @@ async function identity(request,env){
  const current=await trackLogin(env,{...token,op:"visit",device:deviceLabel(request)});
  return current?.lab?{...current,...token}:null;
 }
-function consolePage(self,ready,guest){
+function controls(state){
+ const button=(op,title,color="#326c54")=>`<form method="post" action="/lab/${op}"><input type="hidden" name="epoch" value="${state.epoch}"><button style="width:100%;margin:12px 0;padding:14px;background:${color};color:white;font-weight:bold">${title}</button></form>`;
+ if(state.mode==="stopped")return `<p>The model is closed. Prior access passwords remain disabled.</p>`+button("private","Reopen for me only")+ '<form method="post" action="/lab/logout"><button>Sign out</button></form>';
+ return button("stop","Stop lab","#ad3434")+(state.mode==="owner"?(state.available&&state.ready?button("open","Enable the new password"):"<p>Only you can open the model. Change the LAB_PASSWORD secret before enabling access.</p>"):"");
+}
+function consolePage(self,state,guest){
+ const {ready}=state;
  return withLoginControls(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SPARK · Lab access</title><style>
  body{margin:0;background:#10181f;color:#eef6f5;font:16px/1.6 system-ui}main{max-width:760px;margin:6vh auto;padding:20px}a{color:#ade4d7;margin-right:12px}section{border:1px solid #496463;border-radius:14px;padding:20px;margin-top:24px}input{width:100%;margin-bottom:20px}button{color:white;background:#235946;padding:10px;border:0;border-radius:6px;cursor:pointer}small{color:#9bcfc4}
  </style></head><body data-workspace><main><nav class="workspace-tabs"><a href="/">SPARK</a><a href="/lab">Viewer</a></nav>
- <section><small>OWNER ACCESS</small><h1>Transformation Lab</h1>
+ <section><small>OWNER ACCESS</small><h1>Transformation Lab</h1>${controls(state)}
  <p>${ready?'<a href="/lab">Open the model</a> <a href="/lab/model.glb">Download GLB</a>':'Install the private model package to activate the viewer.'}</p>
- <p>${guest?'Guest secret configured.':'Guest access is off. Set LAB_PASSWORD as a Cloudflare secret on the spark Worker.'}</p>
+ <p>${guest?'Access secret configured.':'Access is off. Set LAB_PASSWORD as a Cloudflare secret on the spark Worker.'}</p>
  <p>Use Logins to end one session or all lab guests. The viewer checks access every two seconds. Previously copied files cannot be recalled.</p>
  <details ${ready?'':'open'}><summary>Install private model</summary><p>Only the package matching this release is accepted.</p>
  <form enctype="multipart/form-data" method="post" action="/lab/install"><input name="package" type="file" accept=".lab" required><button>Install package</button></form></details></section></main></body></html>`,self);
@@ -32,21 +39,48 @@ export async function routeLab(request,env){
  const page=path==="/lab"||path==="/lab/"||path==="/lab/owner";
  try{
   const post=request.method==="POST";
-  if(post? !["/lab/logout","/lab/install"].includes(path):!["GET","HEAD"].includes(request.method))return response("Method not allowed",405);
+  if(post? !["/lab/logout","/lab/install","/lab/stop","/lab/private","/lab/open"].includes(path):!["GET","HEAD"].includes(request.method))return response("Method not allowed",405);
   if(post&&request.headers.get("origin")!==url.origin)return response("Forbidden",403);
+  const state=await readLabStatus(env);
+  if(page&&!post&&request.headers.get("X-Access-State")==="1")return response(JSON.stringify({label:accessLabel(state)}),200,{"Content-Type":"application/json"});
   const self=await identity(request,env);
-  if(!self)return page?response(loginPage(request)):response("Sign in required",401);
-  if(path==="/lab/session")return response(JSON.stringify({id:self.id,owner:self.owner}),200,{"Content-Type":"application/json"});
+  if(!self)return page?response(loginPage(request,true,state)):response("Sign in required",401);
+  const store=env.CONTEXT_LOG.getByName("nucleosome-progress");
+  if(post&&["/lab/stop","/lab/private","/lab/open"].includes(path)){
+   if(!self.owner)return response("Forbidden",403);
+   const op="lab-"+path.slice(5);
+   const epoch=op==="lab-stop"?null:Number((await request.formData()).get("epoch")??-1);
+   const result=await trackLogin(env,{op,epoch,digest:self.digest,tag:await labTag(env)});
+   if(!result)return response("Access unchanged. Refresh the password page.",409);
+   return redirect(op==="lab-stop"?"/lab":"/lab/owner");
+  }
   if(path==="/lab/logout"&&post){
    await trackLogin(env,{op:"logout",digest:self.digest});
-   return response(null,204,{"Set-Cookie":monitorSession.expiredCookie()});
+   return response(null,303,{"Location":"/lab","Set-Cookie":monitorSession.expiredCookie()});
+  }
+  if(state.mode==="stopped"||(!self.owner&&!state.enabled)){
+   return page?response(loginPage(request,true,state,self.owner?controls(state):"")):response("Access closed.",403);
+  }
+  if(path==="/lab/session")return response(JSON.stringify({id:self.id,owner:self.owner,epoch:state.epoch}),200,{"Content-Type":"application/json"});
+  if(path==="/lab/live"){
+   if(request.headers.get("Origin")!==url.origin||request.headers.get("Upgrade")?.toLowerCase()!=="websocket")return response("Forbidden",403);
+   return store.fetch(new Request(url,{headers:{Upgrade:"websocket","X-Lab-Digest":self.digest}}));
   }
   if(!self.owner&&path!=="/lab"&&path!=="/lab/")return response("Forbidden",403);
-  const store=env.CONTEXT_LOG.getByName("nucleosome-progress");
   if(path==="/lab/install"&&post){
    const size=Number(request.headers.get("content-length"));
-   if(!size||size>900000)return response("Invalid package size",413);
-   const file=(await request.formData()).get("package");
+   if(size>900000||!request.body)return response("Invalid package size",413);
+   const reader=request.body.getReader(),chunks=[];
+   let total=0;
+   while(true){
+    const {value,done}=await reader.read();
+    if(done)break;
+    total+=value.byteLength;
+    if(total>900000){await reader.cancel();return response("Invalid package size",413);}
+    chunks.push(value);
+   }
+   const upload=new Response(new Blob(chunks),{headers:{"Content-Type":request.headers.get("Content-Type")||""}});
+   const file=(await upload.formData()).get("package");
    if(!file?.arrayBuffer)return response("File required",400);
    const data=await file.arrayBuffer();
    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),n=>n.toString(16).padStart(2,"0")).join("");
@@ -55,10 +89,11 @@ export async function routeLab(request,env){
    await store.installLab(expected,data);
    return redirect("/lab");
   }
-  if(path==="/lab/owner")return response(consolePage(self,await store.hasLab(expected),!!env.LAB_PASSWORD));
+  if(path==="/lab/owner")return response(consolePage(self,state,!!env.LAB_PASSWORD));
   const glb=path==="/lab/model.glb";
   if(!glb&&!page)return response("Not found",404);
-  const data=await store.readLab(expected);
+  const data=await store.readLab(expected,self.digest,glb,state.epoch);
+  if(!data&&state.ready)return response('Access closed.',403);
   if(!data)return self.owner?redirect("/lab/owner"):response("Model installation pending.",503);
   const split=new DataView(data).getUint32(0,true)+4;
   const bytes=glb?data.slice(split):data.slice(4,split);

@@ -154,8 +154,15 @@ export class ContextLog extends DurableObject<Env> {
     sql.exec("CREATE TABLE IF NOT EXISTS private_lab(revision TEXT PRIMARY KEY, payload BLOB NOT NULL)");
     sql.exec("INSERT OR REPLACE INTO private_lab VALUES(?, ?)", revision, data);
   }
-  async readLab(revision: string) {
+  async readLab(revision: string, digest: string, download: boolean, epoch: number) {
     const sql = this.ctx.storage.sql;
+    // Serialize the final permission check with shutdown so an earlier identity
+    // lookup cannot authorize a read after a reset.
+    const registry = new MonitorLogins(sql);
+    const state = registry.apply({op:"lab-state"});
+    const user = registry.apply({op:"visit", digest});
+    if (state.epoch !== epoch || state.mode === "stopped" ||
+        !(user?.owner || (!download && user?.lab && state.mode === "open"))) return null;
     sql.exec("CREATE TABLE IF NOT EXISTS private_lab(revision TEXT PRIMARY KEY, payload BLOB NOT NULL)");
     return sql.exec<{payload: ArrayBuffer}>("SELECT payload FROM private_lab WHERE revision=?", revision).toArray()[0]?.payload ?? null;
   }
@@ -165,8 +172,32 @@ export class ContextLog extends DurableObject<Env> {
     return sql.exec("SELECT 1 FROM private_lab WHERE revision=?", revision).toArray().length > 0;
   }
   async monitorLoginEvent(event: Record<string, unknown>) {
-    return this.ctx.storage.transactionSync(() => new MonitorLogins(this.ctx.storage.sql).apply(event));
+    const result = this.ctx.storage.transactionSync(() => new MonitorLogins(this.ctx.storage.sql).apply(event));
+    if (event.op === "lab-stop" && result) {
+      for (const ws of this.ctx.getWebSockets("lab")) {
+        try { ws.send("stopped"); ws.close(1000, "Lab closed"); } catch { /* disconnected */ }
+      }
+    }
+    return result;
   }
+
+  // This method is reachable only through the private Durable Object stub.
+  async fetch(request: Request) {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
+        new URL(request.url).pathname !== "/lab/live") return new Response(null, {status:404});
+    const registry = new MonitorLogins(this.ctx.storage.sql);
+    const digest = request.headers.get("X-Lab-Digest");
+    const state = registry.apply({op:"lab-state"});
+    const user = registry.apply({op:"visit", digest});
+    if (state.mode === "stopped" || !(user?.owner || (user?.lab && state.mode === "open")))
+      return new Response(null, {status:403});
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1], ["lab"]);
+    return new Response(null, {status:101, webSocket:pair[0]});
+  }
+  webSocketMessage(ws: WebSocket) { ws.close(1008, "Read only"); }
+  webSocketClose(ws: WebSocket) { try { ws.close(); } catch { /* closed */ } }
+  webSocketError(ws: WebSocket) { try { ws.close(); } catch { /* closed */ } }
   async readExtraMonitorAccess(enrollment: string) { return new MonitorPasswordStorage(this.ctx.storage.sql).read(enrollment); }
   async putExtraMonitorAccess(enrollment: string, payload: string) { return new MonitorPasswordStorage(this.ctx.storage.sql).put(enrollment, payload); }
   async putPilotManifest(revision: string, payload: string) { return new PilotStorage(this.ctx.storage.sql).putManifest(revision, payload); }

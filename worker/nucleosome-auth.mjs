@@ -1,3 +1,4 @@
+import { labTag } from "./lab-policy.mjs";
 import { deviceLabel, trackLogin } from "./monitor-logins.mjs";
 import { passwordVerifierReady, scopedDashboardSession, verifyPassword } from "../lib/dashboard-auth.ts";
 import { ADDITIONAL_ENROLLMENT, verifyExtraMonitorPassword, guestConfigured, addGuestAccess } from "./monitor-extra-password.mjs";
@@ -79,18 +80,46 @@ export async function manageLogins(request,env){
   }catch{return reply({error:"Login records unavailable."},503);}
 }
 
-export function loginPage(request, configured = true) {
+export const LAB_RELEASE="fdcfbff3b617d39fa09e73a721d2510e5ec5ddb254e791b1500c1463538b03d1";
+export async function readLabStatus(env){
+  const tag=await labTag(env);
+  const state=await trackLogin(env,{op:"lab-state",tag});
+  if(!state)throw Error("Unavailable");
+  const ready=!!(await env.CONTEXT_LOG?.getByName("nucleosome-progress")?.hasLab?.(LAB_RELEASE));
+  return {...state,ready,enabled:state.mode==="open"&&ready&&state.available};
+}
+export function accessLabel(state){
+ return state?.enabled?"Access Status: Restricted":"Access Status: PAGE REMOVED";
+}
+export async function passwordPage(request,env){
+ let state=null;
+ try{state=await readLabStatus(env)}catch{/* A model outage must not disrupt SPARK. */}
+ return loginPage(request,true,state);
+}
+export function loginPage(request, configured = true, state=null, controls="") {
   const path = new URL(request.url).pathname;
   const labPage=path==="/lab"||path.startsWith("/lab/");
-  const action = labPage ? "/api/nucleosome-auth?view=lab" : path === "/remodelers" ? "/api/nucleosome-auth?view=remodelers" :
+  const action = path==="/lab/owner"?"/api/nucleosome-auth?view=lab-owner":labPage ? "/api/nucleosome-auth?view=lab" : path === "/remodelers" ? "/api/nucleosome-auth?view=remodelers" :
     path === "/endeavors" ? "/api/nucleosome-auth?view=endeavors" : "/api/nucleosome-auth";
   const incorrect = new URL(request.url).searchParams.get("login") === "incorrect";
   const refresh = new URL(request.url).searchParams.get("login") === "refresh";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="same-origin"><title>SPARK BMC-LMU · Monitor access</title><style>
-  *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101216;color:#e6e9ee;font:15px ui-monospace,SFMono-Regular,monospace;padding:24px}main{width:min(100%,420px);border:1px solid #343a43;border-radius:12px;padding:32px}h1{font-size:20px;line-height:1.5}p{color:#a8b0bd;line-height:1.6}label{display:block;margin:24px 0 8px}input,button{font:inherit;width:100%;padding:13px;border:1px solid #46505e;border-radius:6px}input{background:#191d24;color:#fff}button{margin-top:16px;background:#86c99a;color:#102018;cursor:pointer}.error{color:#efb38a}small{display:block;color:#a8b0bd;margin-top:20px;line-height:1.6}
-  </style></head><body><main><p>SPARK BMC-LMU</p><h1>${labPage?"Transformation Lab":path === "/remodelers" ? "Remodelers vs mock" : "Nucleosome computation monitor"}</h1><p>Enter the access password. ${labPage?"Lab guest access lasts eight hours.":"Monitor access lasts seven days."}</p>
-  ${!configured ? '<p class="error">Access configuration is unavailable. Please contact the page owner.</p>' : `${incorrect ? '<p class="error" role="alert">Password not accepted. Please try again.</p>' : refresh ? '<p class="error" role="alert">The login page has been refreshed. Please enter the password again.</p>' : ''}<form action="${action}" method="post"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" autofocus><button type="submit">${labPage?"Open lab":"Sign in"}</button></form>`}
-  <small>Access is remembered on this device and browser. Private browsing or clearing cookies removes it.</small></main></body></html>`;
+  *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101216;color:#e6e9ee;font:15px ui-monospace,SFMono-Regular,monospace;padding:24px}main{width:min(100%,420px);border:1px solid #343a43;border-radius:12px;padding:32px}h1{font-size:20px;line-height:1.5}p{color:#a8b0bd;line-height:1.6}label{display:block;margin:24px 0 8px}input,button{font:inherit;width:100%;padding:13px;border:1px solid #46505e;border-radius:6px}input{background:#191d24;color:#fff;font-size:16px;min-width:0}input::placeholder{font-size:clamp(11px,3.55vw,15px);color:#c6d8d1;opacity:1}@media(max-width:410px){body{padding:12px}main{padding:18px}}button{margin-top:16px;background:#86c99a;color:#102018;cursor:pointer}.error{color:#efb38a}small{display:block;color:#a8b0bd;margin-top:20px;line-height:1.6}
+  </style></head><body><main><p>SPARK BMC-LMU</p><h1>${labPage?"Transformation Lab":path === "/remodelers" ? "Remodelers vs mock" : "Nucleosome computation monitor"}</h1><p>Enter the access password.</p>
+  ${!configured ? '<p class="error">Access configuration is unavailable. Please contact the page owner.</p>' : `${incorrect ? '<p class="error" role="alert">Password not accepted. Please try again.</p>' : refresh ? '<p class="error" role="alert">The login page has been refreshed. Please enter the password again.</p>' : ''}<form action="${action}" method="post"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" placeholder="${accessLabel(state)}" autofocus><button type="submit">${labPage?"Open lab":"Sign in"}</button></form>`}
+  ${controls}
+  <script>
+  const syncStatus=async()=>{
+    if(document.hidden)return;
+    const current=document.getElementById("password");if(!current)return;
+    try{
+      const r=await fetch(location.pathname,{cache:"no-store",headers:{"X-Access-State":"1"}});
+      if(!r.ok||!r.headers.get("content-type")?.includes("application/json"))throw Error();
+      const value=await r.json();current.placeholder=value.label;
+    }catch{/* Keep the last confirmed state while disconnected. */}
+  };
+  setInterval(syncStatus,10000);document.addEventListener("visibilitychange",syncStatus);
+  </script></main></body></html>`;
 }
 
 export async function routeMonitorAuth(request, env) {
@@ -109,7 +138,7 @@ export async function routeMonitorAuth(request, env) {
   const type = request.headers.get("content-type")?.split(";", 1)[0].trim();
   // Accept a fixed view name, never a redirect URL supplied by the browser.
   const view = new URL(request.url).searchParams.get("view");
-  const destination = view==="lab" ? "/lab" : view === "remodelers" ? "/remodelers" : view === "endeavors" ? "/endeavors" : "/";
+  const destination = view==="lab-owner"?"/lab/owner":view==="lab" ? "/lab" : view === "remodelers" ? "/remodelers" : view === "endeavors" ? "/endeavors" : "/";
   // Preserve the strict origin check. Old pages sent no-referrer, which makes
   // browser form navigations serialize Origin as null. Refresh those forms
   // onto the corrected same-origin page without granting any session.
@@ -144,9 +173,11 @@ export async function routeMonitorAuth(request, env) {
     let delta=0;for(let i=0;i<32;i++)delta|=a[i]^b[i];
     if(delta===0){
       await trackLogin(env,{op:"lab-success",digest:bucket});
+      const access=await readLabStatus(env);
+      if(!access.enabled)return type==="application/json"?reply({error:"Access closed."},403):new Response(null,{status:303,headers:{...headers,Location:view==="lab"||view==="lab-owner"?"/lab":"/"}});
       const {cookie,digest,expires}=await labSession.issue(config.secret);
       const old=await monitorSession.identify(request,config.secret)||await labSession.identify(request,config.secret);
-      if(!await trackLogin(env,{op:"start",kind:"lab",digest,expires,previous:old?.digest||null,device:deviceLabel(request)}))return reply({error:"Sign-in unavailable"},503);
+      if(!await trackLogin(env,{op:"start",kind:"lab",tag:await labTag(env),digest,expires,previous:old?.digest||null,device:deviceLabel(request)}))return type==="application/json"?reply({error:"Lab access is closed."},403):new Response(null,{status:303,headers:{...headers,Location:view==="lab"||view==="lab-owner"?"/lab":"/"}});
       return type==="application/json"?reply({authorized:false,lab:true,destination:"/lab"},200,{"Set-Cookie":cookie})
         :new Response(null,{status:303,headers:{...headers,"Set-Cookie":cookie,Location:"/lab"}});
     }
@@ -162,9 +193,9 @@ export async function routeMonitorAuth(request, env) {
       return reply({error:"Sign-in unavailable"},503);
   }catch{return reply({error:"Sign-in unavailable"},503);}
   let landing=destination;
-  if(kind!=="main"&&view==="lab")landing="/";
+  if(kind!=="main"&&(view==="lab"||view==="lab-owner"))landing="/";
   if(kind==="main"&&labHost&&!view&&type!=="application/json"){
-    try{if(await env.CONTEXT_LOG?.getByName("nucleosome-progress")?.hasLab("aecb88e3420d522b7b5aaccdf2d5ea0930b023db7b6f0aa84587548f12d122ed"))landing="/lab"}catch{/* Preserve the monitor if the model is unavailable. */}
+    try{if(await env.CONTEXT_LOG?.getByName("nucleosome-progress")?.hasLab(LAB_RELEASE))landing="/lab"}catch{/* Preserve the monitor if the model is unavailable. */}
   }
   return type === "application/json" ? reply({ authorized: true, session_days: 7 }, 200, { "Set-Cookie": cookie })
     : new Response(null, { status: 303, headers: { ...headers, "Set-Cookie": cookie, Location: landing } });

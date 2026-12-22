@@ -164,7 +164,7 @@ function ownerDialog(markup){
 }
 
 export function withLoginControls(html,identity){
-  const tools='<div class="session-links">'+(identity.owner?'<button type="button" onclick="location.assign(&quot;/lab&quot;)">Lab</button><button id="show-logins" type="button" aria-haspopup="dialog">Logins</button>':'')+
+  const tools='<div class="session-links">'+(identity.owner?'<button type="button" onclick="location.assign(&quot;/lab/owner&quot;)">Lab controls</button><button id="show-logins" type="button" aria-haspopup="dialog">Logins</button>':'')+
     '<button type="button" id="end-here">Sign out</button></div></div>';
   const scripts='<script type="module">('+accountBar.toString()+')('+JSON.stringify(identity.id)+');'+
     (identity.owner?'('+ownerDialog.toString()+')('+JSON.stringify(panel)+');':'')+'</script>';
