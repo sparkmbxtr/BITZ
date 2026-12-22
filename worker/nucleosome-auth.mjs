@@ -4,6 +4,9 @@ import { ADDITIONAL_ENROLLMENT, verifyExtraMonitorPassword, guestConfigured, add
 
 export const monitorSession = scopedDashboardSession("__Host-spark_nucleosome_week", "spark-nucleosome-week-v1", 7);
 const headers = { "Cache-Control": "no-store, max-age=0", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin" };
+// Shared cookie name replaces the previous browser login. Distinct scopes prevent a lab
+// guest from obtaining any monitor, pilot or dashboard authorization.
+export const labSession = scopedDashboardSession("__Host-spark_nucleosome_week", "spark-lab-only-v1", 1/3);
 export const monitorPasswordCasePolicy = "saved-lowercase-or-uppercase-v1";
 
 export async function verifyMonitorPassword(supplied, hash) {
@@ -34,7 +37,7 @@ export async function monitorIdentity(request, env) {
   const token=await monitorSession.identify(request,config.secret);
   if(!token)return null;
   const active=await trackLogin(env,{...token,op:"visit",device:deviceLabel(request)});
-  return active ? {...token,...active} : null;
+  return active && !active.lab ? {...token,...active} : null;
 }
 
 export async function monitorAuthorized(request,env) {
@@ -57,7 +60,7 @@ export async function manageLogins(request,env){
     if(request.headers.get("content-type")?.split(";",1)[0]!=="application/json")return reply({error:"JSON required."},415);
     if(!await act("attempt"))return reply({error:"Wait a minute before trying again."},429);
     const body=await readLoginFields(request,"application/json");
-    if(!body || typeof body.target!=="string" || (!["others","add-guest"].includes(body.target) && !/^[a-f0-9-]{36}$/.test(body.target)))
+    if(!body || typeof body.target!=="string" || (!["others","add-guest","lab-guests"].includes(body.target) && !/^[a-f0-9-]{36}$/.test(body.target)))
       return reply({error:"Select a session."},400);
     if(body.target===self.id)return reply({error:"Use Sign out to end this session."},400);
     if(!await verifyMonitorPassword(body.password,configuration(env).hash))
@@ -78,14 +81,15 @@ export async function manageLogins(request,env){
 
 export function loginPage(request, configured = true) {
   const path = new URL(request.url).pathname;
-  const action = path === "/remodelers" ? "/api/nucleosome-auth?view=remodelers" :
+  const labPage=path==="/lab"||path.startsWith("/lab/");
+  const action = labPage ? "/api/nucleosome-auth?view=lab" : path === "/remodelers" ? "/api/nucleosome-auth?view=remodelers" :
     path === "/endeavors" ? "/api/nucleosome-auth?view=endeavors" : "/api/nucleosome-auth";
   const incorrect = new URL(request.url).searchParams.get("login") === "incorrect";
   const refresh = new URL(request.url).searchParams.get("login") === "refresh";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="same-origin"><title>SPARK BMC-LMU · Monitor access</title><style>
   *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101216;color:#e6e9ee;font:15px ui-monospace,SFMono-Regular,monospace;padding:24px}main{width:min(100%,420px);border:1px solid #343a43;border-radius:12px;padding:32px}h1{font-size:20px;line-height:1.5}p{color:#a8b0bd;line-height:1.6}label{display:block;margin:24px 0 8px}input,button{font:inherit;width:100%;padding:13px;border:1px solid #46505e;border-radius:6px}input{background:#191d24;color:#fff}button{margin-top:16px;background:#86c99a;color:#102018;cursor:pointer}.error{color:#efb38a}small{display:block;color:#a8b0bd;margin-top:20px;line-height:1.6}
-  </style></head><body><main><p>SPARK BMC-LMU</p><h1>${path === "/remodelers" ? "Remodelers vs mock" : "Nucleosome computation monitor"}</h1><p>Enter the access password. This browser will remember access for seven days.</p>
-  ${!configured ? '<p class="error">Access configuration is unavailable. Please contact the page owner.</p>' : `${incorrect ? '<p class="error" role="alert">Password not accepted. Please try again.</p>' : refresh ? '<p class="error" role="alert">The login page has been refreshed. Please enter the password again.</p>' : ''}<form action="${action}" method="post"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" autofocus><button type="submit">Open monitor</button></form>`}
+  </style></head><body><main><p>SPARK BMC-LMU</p><h1>${labPage?"Transformation Lab":path === "/remodelers" ? "Remodelers vs mock" : "Nucleosome computation monitor"}</h1><p>Enter the access password. ${labPage?"Lab guest access lasts eight hours.":"Monitor access lasts seven days."}</p>
+  ${!configured ? '<p class="error">Access configuration is unavailable. Please contact the page owner.</p>' : `${incorrect ? '<p class="error" role="alert">Password not accepted. Please try again.</p>' : refresh ? '<p class="error" role="alert">The login page has been refreshed. Please enter the password again.</p>' : ''}<form action="${action}" method="post"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" autofocus><button type="submit">${labPage?"Open lab":"Sign in"}</button></form>`}
   <small>Access is remembered on this device and browser. Private browsing or clearing cookies removes it.</small></main></body></html>`;
 }
 
@@ -105,7 +109,7 @@ export async function routeMonitorAuth(request, env) {
   const type = request.headers.get("content-type")?.split(";", 1)[0].trim();
   // Accept a fixed view name, never a redirect URL supplied by the browser.
   const view = new URL(request.url).searchParams.get("view");
-  const destination = view === "remodelers" ? "/remodelers" : view === "endeavors" ? "/endeavors" : "/";
+  const destination = view==="lab" ? "/lab" : view === "remodelers" ? "/remodelers" : view === "endeavors" ? "/endeavors" : "/";
   // Preserve the strict origin check. Old pages sent no-referrer, which makes
   // browser form navigations serialize Origin as null. Refresh those forms
   // onto the corrected same-origin page without granting any session.
@@ -131,18 +135,39 @@ export async function routeMonitorAuth(request, env) {
   const kind=await verifyMonitorPassword(password,config.hash) ? "main"
     : await verifyExtraMonitorPassword(password,env) ? "additional"
     : await verifyExtraMonitorPassword(password,env,ADDITIONAL_ENROLLMENT) ? "guest" : null;
+  const labHost=new URL(request.url).hostname==="spark.bioengineering.workers.dev";
+  if(!kind && labHost && typeof env.LAB_PASSWORD==="string" && env.LAB_PASSWORD.trim() && typeof password==="string" && password.length<=256){
+    const sha=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
+    const bucket=Array.from(await sha(config.secret+"|lab|"+(request.headers.get("CF-Connecting-IP")||"unknown"))).join("-");
+    if(!await trackLogin(env,{op:"lab-limit",digest:bucket}))return reply({error:"Too many attempts. Try later."},429);
+    const a=await sha(password),b=await sha(env.LAB_PASSWORD);
+    let delta=0;for(let i=0;i<32;i++)delta|=a[i]^b[i];
+    if(delta===0){
+      await trackLogin(env,{op:"lab-success",digest:bucket});
+      const {cookie,digest,expires}=await labSession.issue(config.secret);
+      const old=await monitorSession.identify(request,config.secret)||await labSession.identify(request,config.secret);
+      if(!await trackLogin(env,{op:"start",kind:"lab",digest,expires,previous:old?.digest||null,device:deviceLabel(request)}))return reply({error:"Sign-in unavailable"},503);
+      return type==="application/json"?reply({authorized:false,lab:true,destination:"/lab"},200,{"Set-Cookie":cookie})
+        :new Response(null,{status:303,headers:{...headers,"Set-Cookie":cookie,Location:"/lab"}});
+    }
+  }
   if(!kind){
     return type === "application/json" ? reply({ error: "Password not accepted" }, 401)
       : new Response(null, { status: 303, headers: { ...headers, Location: destination + "?login=incorrect" } });
   }
   const {cookie,digest,expires}=await monitorSession.issue(config.secret);
-  const prior=await monitorSession.identify(request,config.secret);
+  const prior=await monitorSession.identify(request,config.secret)||await labSession.identify(request,config.secret);
   try{
     if(!await trackLogin(env,{op:"start",kind,digest,expires,previous:prior?.digest||null,device:deviceLabel(request)}))
       return reply({error:"Sign-in unavailable"},503);
   }catch{return reply({error:"Sign-in unavailable"},503);}
+  let landing=destination;
+  if(kind!=="main"&&view==="lab")landing="/";
+  if(kind==="main"&&labHost&&!view&&type!=="application/json"){
+    try{if(await env.CONTEXT_LOG?.getByName("nucleosome-progress")?.hasLab("aecb88e3420d522b7b5aaccdf2d5ea0930b023db7b6f0aa84587548f12d122ed"))landing="/lab"}catch{/* Preserve the monitor if the model is unavailable. */}
+  }
   return type === "application/json" ? reply({ authorized: true, session_days: 7 }, 200, { "Set-Cookie": cookie })
-    : new Response(null, { status: 303, headers: { ...headers, "Set-Cookie": cookie, Location: destination } });
+    : new Response(null, { status: 303, headers: { ...headers, "Set-Cookie": cookie, Location: landing } });
 }
 
 async function readLoginFields(request,type) {

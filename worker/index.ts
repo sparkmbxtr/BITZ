@@ -1,3 +1,4 @@
+import { routeLab } from "./lab.mjs";
 import { controlsAreMonotonic } from "./nucleosome-controls.mjs";
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { routeNucleosomeProgress } from "./nucleosome-progress.mjs";
@@ -148,6 +149,21 @@ export class ContextLog extends DurableObject<Env> {
   }
 
   async readPilotManifest(revision: string) { return new PilotStorage(this.ctx.storage.sql).manifest(revision); }
+  async installLab(revision: string, data: ArrayBuffer) {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS private_lab(revision TEXT PRIMARY KEY, payload BLOB NOT NULL)");
+    sql.exec("INSERT OR REPLACE INTO private_lab VALUES(?, ?)", revision, data);
+  }
+  async readLab(revision: string) {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS private_lab(revision TEXT PRIMARY KEY, payload BLOB NOT NULL)");
+    return sql.exec<{payload: ArrayBuffer}>("SELECT payload FROM private_lab WHERE revision=?", revision).toArray()[0]?.payload ?? null;
+  }
+  async hasLab(revision: string) {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS private_lab(revision TEXT PRIMARY KEY, payload BLOB NOT NULL)");
+    return sql.exec("SELECT 1 FROM private_lab WHERE revision=?", revision).toArray().length > 0;
+  }
   async monitorLoginEvent(event: Record<string, unknown>) {
     return this.ctx.storage.transactionSync(() => new MonitorLogins(this.ctx.storage.sql).apply(event));
   }
@@ -368,6 +384,8 @@ const worker = {
       return env.AIRQ_BACKEND.fetch(new Request(backendUrl, request));
     }
 
+    const lab = await routeLab(request, env);
+    if (lab) return lab;
     const extraAccessResponse = await routeExtraMonitorAccess(request, env);
     if (extraAccessResponse) return extraAccessResponse;
     const pilotResponse = await routePilotLibrary(request, env);

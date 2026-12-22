@@ -61,7 +61,7 @@ input{flex:1;min-width:120px;width:100%;font-size:16px}
 </style>
 <dialog aria-labelledby="name"><section>
 <header><h2 id="name">Logins</h2><button id="refresh">Refresh</button><button id="close">Close</button></header>
-<div id="content"><p>Successful sign-ins over 30 days · Berlin time. Devices are identified by their browser. A session can remain active for seven days.</p>
+<div id="content"><p>Successful sign-ins over 30 days · Berlin time. Devices are identified by their browser. Lab guest sessions last eight hours. Monitor sessions last up to seven days.</p>
 <div id="rows"></div></div>
 <footer>
 <form id="prompt" hidden>
@@ -86,7 +86,7 @@ function ownerDialog(markup){
   const dates=new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",timeZone:"Europe/Berlin"});
   const fmt=t=>dates.format(t);
   const endpoint="/api/nucleosome-logins";
-  const method={main:"Main",additional:"Additional",guest:"Guest",legacy:"Earlier login"};
+  const method={lab:"Lab guest",main:"Main",additional:"Additional",guest:"Guest",legacy:"Earlier login"};
   const add=(parent,tag,text,cls="")=>{
     const el=document.createElement(tag);el.className=cls;el.textContent=text;parent.append(el);return el;
   };
@@ -141,6 +141,10 @@ function ownerDialog(markup){
     $("newGuest").hidden=false;$("newGuest").required=true;
     $("confirm").textContent="Save guest password";$("newGuest").focus();
   };
+  const labs=document.createElement("button");
+  labs.textContent="End lab guests";labs.type="button";labs.className="danger";
+  labs.onclick=()=>ask("lab-guests","End all lab guest sessions?");
+  $("all").before(labs);
   $("all").onclick=()=>ask("others","End every session except this browser?");
   $("prompt").onsubmit=async e=>{
     e.preventDefault();
@@ -160,7 +164,7 @@ function ownerDialog(markup){
 }
 
 export function withLoginControls(html,identity){
-  const tools='<div class="session-links">'+(identity.owner?'<button id="show-logins" type="button" aria-haspopup="dialog">Logins</button>':'')+
+  const tools='<div class="session-links">'+(identity.owner?'<button type="button" onclick="location.assign(&quot;/lab&quot;)">Lab</button><button id="show-logins" type="button" aria-haspopup="dialog">Logins</button>':'')+
     '<button type="button" id="end-here">Sign out</button></div></div>';
   const scripts='<script type="module">('+accountBar.toString()+')('+JSON.stringify(identity.id)+');'+
     (identity.owner?'('+ownerDialog.toString()+')('+JSON.stringify(panel)+');':'')+'</script>';

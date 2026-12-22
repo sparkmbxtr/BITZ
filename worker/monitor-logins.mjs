@@ -14,15 +14,22 @@ export class MonitorLogins {
     const exec=(statement,...args)=>this.sql.exec(statement,...args);
     const get=(statement,...args)=>exec(statement,...args).toArray()[0];
     const find=()=>get("SELECT * FROM monitor_sessions WHERE digest=?",e.digest);
+    if(e.op==="lab-limit"||e.op==="lab-success"){
+      exec("CREATE TABLE IF NOT EXISTS lab_limits(bucket TEXT PRIMARY KEY, attempts INTEGER, until_ms INTEGER)");
+      exec("DELETE FROM lab_limits WHERE until_ms<=?",now);
+      if(e.op==="lab-success"){exec("DELETE FROM lab_limits WHERE bucket=?",e.digest);return true;}
+      exec("INSERT INTO lab_limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1",e.digest,now+900000);
+      return get("SELECT attempts FROM lab_limits WHERE bucket=?",e.digest).attempts<=8;
+    }
     let r=find();
     const insert=(kind)=>{
       exec("DELETE FROM monitor_sessions WHERE started < ?",now-30*day);
       exec(`INSERT INTO monitor_sessions(digest,id,kind,device,started,seen,expires)
-        VALUES(?,?,?,?,?,?,?)`,e.digest,crypto.randomUUID(),kind,e.device,e.expires-7*day,now,e.expires);
+        VALUES(?,?,?,?,?,?,?)`,e.digest,crypto.randomUUID(),kind,e.device,kind==="lab"?now:e.expires-7*day,now,e.expires);
       r=find();
     };
     if(e.op==="start"){
-      if(r || !["main","additional","guest"].includes(e.kind) || e.expires<=now)return null;
+      if(r || !["main","additional","guest","lab"].includes(e.kind) || e.expires<=now)return null;
       insert(e.kind);
       if(e.previous && e.previous!==e.digest)
         exec("UPDATE monitor_sessions SET ended=?,reason='replaced' WHERE digest=? AND ended IS NULL AND expires>?",now,e.previous,now);
@@ -39,7 +46,7 @@ export class MonitorLogins {
     }
     if(e.op==="visit" || e.op==="start"){
       if(now-r.seen>=60000)exec("UPDATE monitor_sessions SET seen=? WHERE digest=?",now,e.digest);
-      return {id:r.id,owner:r.kind==="main"};
+      return {id:r.id,owner:r.kind==="main",...(r.kind==="lab"?{lab:true}:{})};
     }
     if(r.kind!=="main")return null;
     if(e.op==="list"){
@@ -55,7 +62,9 @@ export class MonitorLogins {
     }
     if(e.op==="end"){
       if(e.target===r.id)return null;
-      if(e.target==="others"){
+      if(e.target==="lab-guests"){
+        exec("UPDATE monitor_sessions SET ended=?,reason='revoked' WHERE kind='lab' AND ended IS NULL AND expires>?",now,now);
+      }else if(e.target==="others"){
         exec("INSERT OR REPLACE INTO monitor_session_policy(id,legacy_cutoff) VALUES(1,?)",now);
         exec("UPDATE monitor_sessions SET ended=?,reason='revoked' WHERE id<>? AND ended IS NULL AND expires>?",now,r.id,now);
       }else{
