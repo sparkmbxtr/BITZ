@@ -1,4 +1,4 @@
-import { labTag } from "./lab-policy.mjs";
+import { labTag, managedLab, labCandidate, labKeyId } from "./lab-policy.mjs";
 import { deviceLabel, trackLogin } from "./monitor-logins.mjs";
 import { passwordVerifierReady, scopedDashboardSession, verifyPassword } from "../lib/dashboard-auth.ts";
 import { ADDITIONAL_ENROLLMENT, verifyExtraMonitorPassword, guestConfigured, addGuestAccess } from "./monitor-extra-password.mjs";
@@ -92,7 +92,7 @@ async function installedLab(env){
 }
 export async function readLabStatus(env){
   const tag=await labTag(env);
-  const state=await trackLogin(env,{op:"lab-state",tag});
+  const state=await trackLogin(env,{op:"lab-state",tag,keyId:await labKeyId(env)});
   if(!state)throw Error("Unavailable");
   const revision=await installedLab(env),ready=!!revision;
   return {...state,revision,ready,enabled:state.mode==="open"&&ready&&state.available};
@@ -174,19 +174,25 @@ export async function routeMonitorAuth(request, env) {
     : await verifyExtraMonitorPassword(password,env) ? "additional"
     : await verifyExtraMonitorPassword(password,env,ADDITIONAL_ENROLLMENT) ? "guest" : null;
   const labHost=new URL(request.url).hostname==="spark.bioengineering.workers.dev";
-  if(!kind && labHost && typeof env.LAB_PASSWORD==="string" && env.LAB_PASSWORD.trim() && typeof password==="string" && password.length<=256){
+  if(!kind && labHost && (managedLab(env)||(typeof env.LAB_PASSWORD==="string" && env.LAB_PASSWORD.trim())) && typeof password==="string" && password.length<=256){
     const sha=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)));
     const bucket=Array.from(await sha(config.secret+"|lab|"+(request.headers.get("CF-Connecting-IP")||"unknown"))).join("-");
     if(!await trackLogin(env,{op:"lab-limit",digest:bucket}))return reply({error:"Too many attempts. Try later."},429);
-    const a=await sha(password),b=await sha(env.LAB_PASSWORD);
-    let delta=0;for(let i=0;i<32;i++)delta|=a[i]^b[i];
-    if(delta===0){
+    const candidate=await labCandidate(env,password);
+    let matched=false;
+    if(candidate)matched=await trackLogin(env,{op:"lab-match",...candidate})===true;
+    else{
+      const a=await sha(password),b=await sha(env.LAB_PASSWORD);
+      let delta=0;for(let i=0;i<32;i++)delta|=a[i]^b[i];
+      matched=delta===0;
+    }
+    if(matched){
       await trackLogin(env,{op:"lab-success",digest:bucket});
       const access=await readLabStatus(env);
       if(!access.enabled)return type==="application/json"?reply({error:"Access closed."},403):new Response(null,{status:303,headers:{...headers,Location:view==="lab"||view==="lab-owner"?"/lab":"/"}});
       const {cookie,digest,expires}=await labSession.issue(config.secret);
       const old=await monitorSession.identify(request,config.secret)||await labSession.identify(request,config.secret);
-      if(!await trackLogin(env,{op:"start",kind:"lab",tag:await labTag(env),digest,expires,previous:old?.digest||null,device:deviceLabel(request)}))return type==="application/json"?reply({error:"Lab access is closed."},403):new Response(null,{status:303,headers:{...headers,Location:view==="lab"||view==="lab-owner"?"/lab":"/"}});
+      if(!await trackLogin(env,{op:"start",kind:"lab",...(candidate??{tag:await labTag(env)}),digest,expires,previous:old?.digest||null,device:deviceLabel(request)}))return type==="application/json"?reply({error:"Lab access is closed."},403):new Response(null,{status:303,headers:{...headers,Location:view==="lab"||view==="lab-owner"?"/lab":"/"}});
       return type==="application/json"?reply({authorized:false,lab:true,destination:"/lab"},200,{"Set-Cookie":cookie})
         :new Response(null,{status:303,headers:{...headers,"Set-Cookie":cookie,Location:"/lab"}});
     }

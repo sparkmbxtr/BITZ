@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { deploymentFailureSummary, initializeWeeklyMonitorVerifier, resolveSparkStorage, sparkDeploymentConfig, sparkMetadataSummary, SPARK_CONTEXT_NAMESPACE, verifyLinkedBuildTarget, verifySparkStorageUnchanged } from "../scripts/deploy-existing-spark.mjs";
+import { initializeLabKey, deploymentFailureSummary, initializeWeeklyMonitorVerifier, resolveSparkStorage, sparkDeploymentConfig, sparkMetadataSummary, SPARK_CONTEXT_NAMESPACE, verifyLinkedBuildTarget, verifySparkStorageUnchanged } from "../scripts/deploy-existing-spark.mjs";
 
 const generated = { name: "bitz", main: "index.js", assets: { directory: "../client", binding: "ASSETS" },
   images: { binding: "IMAGES" }, services: [{ binding: "AIRQ_BACKEND", service: "spark" }],
@@ -114,4 +114,19 @@ test("weekly verifier initialization is separate, private and does not reset an 
   verifySparkStorageUnchanged(storage, storage, settings, existing, { initializedWeeklyVerifier: true });
   const unrelated = { ...existing, bindings: [...existing.bindings, { name: "OTHER_SECRET", type: "secret_text" }] };
   assert.throws(() => verifySparkStorageUnchanged(storage, storage, settings, unrelated, { initializedWeeklyVerifier: true }));
+});
+
+test("lab key is generated only once in the spark deployment",async()=>{
+ const writes=[];
+ assert.equal(await initializeLabKey(settings,v=>writes.push(v)),true);
+ assert.equal(writes[0].name,"LAB_GUEST_KEY");
+ assert.equal(writes[0].type,"secret_text");
+ assert.match(writes[0].text,/^[a-f0-9]{64}$/);
+ const withKey={...settings,bindings:[...settings.bindings,{name:"LAB_GUEST_KEY",type:"secret_text"}]};
+ assert.equal(await initializeLabKey(withKey,v=>writes.push(v)),false);
+ assert.equal(await initializeLabKey({bindings:[{name:"LAB_PASSWORD",type:"secret_text"}]},v=>writes.push(v)),false);
+ assert.equal(writes.length,1);
+ verifySparkStorageUnchanged(storage,storage,settings,withKey,{initializedLabKey:true});
+ assert.throws(()=>verifySparkStorageUnchanged(storage,storage,settings,withKey));
+ await assert.rejects(initializeLabKey({bindings:[{name:"LAB_GUEST_KEY",type:"plain_text"}]},()=>{}));
 });

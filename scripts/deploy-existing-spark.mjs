@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 const ACCOUNT = "a7cd65e439e0104c20c59023ca18b85c";
 const WORKER = "spark";
@@ -29,7 +29,7 @@ export function resolveSparkStorage(settings, namespaces, expectedNamespace = SP
     ...(binding?.environment ? { environment: binding.environment } : {}) };
 }
 
-export function verifySparkStorageUnchanged(before, after, beforeSettings, afterSettings, { initializedWeeklyVerifier = false } = {}) {
+export function verifySparkStorageUnchanged(before, after, beforeSettings, afterSettings, { initializedWeeklyVerifier = false, initializedLabKey = false } = {}) {
   if (!(afterSettings.bindings ?? []).some(binding => binding.name === "CONTEXT_LOG" && binding.type === "durable_object_namespace")) throw new Error("The verified existing namespace is still missing its CONTEXT_LOG binding");
   const identity = value => [value.namespace_id, value.class_name, value.script_name, value.environment ?? "production"];
   if (JSON.stringify(identity(before)) !== JSON.stringify(identity(after))
@@ -38,8 +38,19 @@ export function verifySparkStorageUnchanged(before, after, beforeSettings, after
   const oldNames = names(beforeSettings), newNames = names(afterSettings);
   const additions = ["ASSETS:assets", "IMAGES:images", "CONTEXT_LOG:durable_object_namespace"];
   if (initializedWeeklyVerifier) additions.push("NUCLEOSOME_PASSWORD_HASH:secret_text");
+  if (initializedLabKey) additions.push("LAB_GUEST_KEY:secret_text");
   if (oldNames.some(name => !newNames.includes(name))
     || newNames.some(name => !oldNames.includes(name) && !additions.includes(name))) throw new Error("Existing binding inventory changed");
+}
+
+// Only the linked spark build calls this. Keep the key stable across deployments.
+// No guest phrase is supplied to the build or written to source control.
+export async function initializeLabKey(settings, writeSecret) {
+  const existing = (settings.bindings ?? []).find(b => b.name === "LAB_GUEST_KEY");
+  if (existing && existing.type !== "secret_text") throw new Error("LAB_GUEST_KEY must be a Worker secret");
+  if (existing || (settings.bindings ?? []).some(b => b.name === "LAB_PASSWORD")) return false;
+  await writeSecret({ name: "LAB_GUEST_KEY", type: "secret_text", text: randomBytes(32).toString("hex") });
+  return true;
 }
 
 export async function initializeWeeklyMonitorVerifier(settings, writeSecret, owner = SOURCE_REPOSITORY.split("/", 1)[0]) {
@@ -191,18 +202,20 @@ async function deploySpark() {
   const initial = await existingMetadata(token);
   verifyLinkedBuildTarget(initial.script_tag, process.env.WRANGLER_CI_MATCH_TAG);
   const initialStorage = resolveSparkStorage(initial.settings, initial.namespaces);
-  const initializedWeeklyVerifier = await initializeWeeklyMonitorVerifier(initial.settings, async value => {
+  const writeSecret = async value => {
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets`, {
       method: "PUT", headers: { ...CLIENT_HEADERS, Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify(value), signal: AbortSignal.timeout(20_000),
     });
-    if (!response.ok) throw new Error("Monitor verifier initialization failed (HTTP " + response.status + ")");
+    if (!response.ok) throw new Error("Worker secret initialization failed (HTTP " + response.status + ")");
     const result = await response.json();
-    if (!result.success) throw new Error("Monitor verifier initialization was not accepted");
-  });
-  const before = initializedWeeklyVerifier ? await existingMetadata(token) : initial;
+    if (!result.success) throw new Error("Worker secret initialization was not accepted");
+  };
+  const initializedWeeklyVerifier = await initializeWeeklyMonitorVerifier(initial.settings, writeSecret);
+  const initializedLabKey = await initializeLabKey(initial.settings, writeSecret);
+  const before = initializedWeeklyVerifier || initializedLabKey ? await existingMetadata(token) : initial;
   verifySparkStorageUnchanged(initialStorage, resolveSparkStorage(before.settings, before.namespaces), initial.settings, before.settings,
-    { initializedWeeklyVerifier });
+    { initializedWeeklyVerifier, initializedLabKey });
   console.log(JSON.stringify({ weekly_monitor_verifier_initialized: initializedWeeklyVerifier,
     existing_dashboard_password_and_signing_key_unchanged: true, verifier_values_logged: false }));
   // Only binding names/types and namespace identity metadata are logged. Secret
