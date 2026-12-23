@@ -125,14 +125,15 @@ export async function passwordPage(request,env){
 export function loginPage(request, configured = true, state=null, controls="") {
   const path = new URL(request.url).pathname;
   const labPage=path==="/lab"||path.startsWith("/lab/");
+  const panelTitle = labPage ? "Transformation Lab" : path === "/remodelers" ? "Remodelers vs mock" : "";
   const action = path==="/lab/owner"?"/api/nucleosome-auth?view=lab-owner":labPage ? "/api/nucleosome-auth?view=lab" : path === "/remodelers" ? "/api/nucleosome-auth?view=remodelers" :
     path === "/endeavors" ? "/api/nucleosome-auth?view=endeavors" : "/api/nucleosome-auth";
   const incorrect = new URL(request.url).searchParams.get("login") === "incorrect";
   const refresh = new URL(request.url).searchParams.get("login") === "refresh";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="same-origin"><title>SPARK BMC-LMU · Monitor access</title><style>
   *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101216;color:#e6e9ee;font:15px ui-monospace,SFMono-Regular,monospace;padding:24px}main{width:min(100%,420px);border:1px solid #343a43;border-radius:12px;padding:32px}h1{font-size:20px;line-height:1.5}p{color:#a8b0bd;line-height:1.6}label{display:block;margin:24px 0 8px}input,button{font:inherit;width:100%;padding:13px;border:1px solid #46505e;border-radius:6px}input{background:#191d24;color:#fff;font-size:16px;min-width:0}input::placeholder{font-size:clamp(11px,3.55vw,15px);color:#c6d8d1;opacity:1}@media(max-width:410px){body{padding:12px}main{padding:18px}}button{margin-top:16px;background:#86c99a;color:#102018;cursor:pointer}.error{color:#efb38a}small{display:block;color:#a8b0bd;margin-top:20px;line-height:1.6}
-  </style></head><body><main><p>SPARK BMC-LMU</p>${labPage ? "<h1>Transformation Lab</h1>" : path === "/remodelers" ? "<h1>Remodelers vs mock</h1>" : ""}<p>Enter the access password.</p>
-  ${!configured ? '<p class="error">Access configuration is unavailable. Please contact the page owner.</p>' : `${incorrect ? '<p class="error" role="alert">Password not accepted. Please try again.</p>' : refresh ? '<p class="error" role="alert">The login page has been refreshed. Please enter the password again.</p>' : ''}<form action="${action}" method="post"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" placeholder="${accessLabel(state)}" autofocus><button type="submit">${labPage?"Open lab":"Sign in"}</button></form>`}
+  </style></head><body><main>${panelTitle ? `<p>SPARK BMC-LMU</p><h1>${panelTitle}</h1><p>Enter the access password.</p>` : ""}
+  ${!configured ? '<p class="error">Access configuration is unavailable. Please contact the page owner.</p>' : `${incorrect ? '<p class="error" role="alert">Password not accepted. Please try again.</p>' : refresh ? '<p class="error" role="alert">The login page has been refreshed. Please enter the password again.</p>' : ''}<form action="${action}" method="post">${panelTitle ? '<label for="password">Password</label>' : ""}<input id="password"${panelTitle ? "" : ' aria-label="Password"'} name="password" type="password" autocomplete="current-password" required maxlength="256" placeholder="${accessLabel(state)}" autofocus><button type="submit">${labPage?"Open lab":"Sign in"}</button></form>`}
   ${controls}
   <script>
   const syncStatus=async()=>{
