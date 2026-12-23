@@ -173,8 +173,8 @@ export class ContextLog extends DurableObject<Env> {
   }
   async monitorLoginEvent(event: Record<string, unknown>) {
     const result = this.ctx.storage.transactionSync(() => new MonitorLogins(this.ctx.storage.sql).apply(event));
-    if ((event.op === "lab-apply-once" || event.op === "lab-owner-set" || event.op === "lab-stop" || event.op === "lab-disable") && result) {
-      for (const ws of this.ctx.getWebSockets(event.op === "lab-apply-once" || event.op === "lab-disable" ? "lab-guests" : "lab")) {
+    if ((event.op === "lab-owner-set" || event.op === "lab-stop" || event.op === "lab-disable") && result) {
+      for (const ws of this.ctx.getWebSockets(event.op === "lab-disable" ? "lab-guests" : "lab")) {
         try { ws.send("stopped"); ws.close(1000, "Lab closed"); } catch { /* disconnected */ }
       }
     }
@@ -450,3 +450,5 @@ const worker = {
 };
 
 export default worker;
+
+
