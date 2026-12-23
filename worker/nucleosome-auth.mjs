@@ -97,7 +97,7 @@ export async function manageLogins(request,env){
   }catch{return reply({error:"Login records unavailable."},503);}
 }
 
-export const LAB_RELEASE="73da467d61051813702cf46c6eae589e77837a0a042f4e25c9b4dcb492fd41be";
+export const LAB_RELEASE="8cffe4c3d5bb36468843c695754beb45396542936a3f3129fc880560f73c53d3";
 const PREVIOUS_LAB_RELEASE="8e0561996d6adb2b0e98e80839f716941fe16c1438ea5d490ef886c353b79293";
 // Keep the installed version available while the owner uploads the updated private viewer.
 async function installedLab(env){
