@@ -26,6 +26,29 @@ export function labPolicy(sql,event,now=Date.now()){
   run("INSERT OR IGNORE INTO lab_credential_tags VALUES(?,0)",tag);
   return true;
  }
+ // The signed one-time GitHub job cannot open the lab, change the owner or issue sessions.
+ if(op==="lab-prepare-once"||op==="lab-read-once"||op==="lab-apply-once"){
+  if(!managed || current.mode==="stopped")return null;
+  run("CREATE TABLE IF NOT EXISTS lab_dec23_once(singleton INTEGER PRIMARY KEY,epoch INTEGER,expires INTEGER,spki TEXT,pkcs TEXT)");
+  const pending=first("SELECT * FROM lab_dec23_once WHERE singleton=1");
+  if(op==="lab-prepare-once"){
+   if(pending && !pending.pkcs)return null;
+   if(pending && pending.expires>now && pending.epoch===current.epoch)return pending.spki;
+   run("INSERT OR REPLACE INTO lab_dec23_once VALUES(1,?,?,?,?)",current.epoch,now+1800000,event.spki,event.pkcs);
+   return event.spki;
+  }
+  if(!pending?.pkcs || pending.expires<=now || pending.epoch!==current.epoch)return null;
+  if(op==="lab-read-once")return {key:pending.pkcs,epoch:pending.epoch,spki:pending.spki};
+  if(event.epoch!==current.epoch||pending.spki!==event.spki||!valid||retired||
+     typeof event.proof!=="string"||!/^[a-f0-9]{64}$/.test(event.proof))return null;
+  run("UPDATE lab_credential_tags SET retired=1");
+  run("INSERT OR REPLACE INTO lab_guest_marker VALUES(1,?,?,?)",tag,event.proof,keyId);
+  run("INSERT OR REPLACE INTO lab_credential_tags VALUES(?,0)",tag);
+  run("UPDATE monitor_sessions SET ended=?,reason='revoked' WHERE kind='lab' AND ended IS NULL",now);
+  run("UPDATE lab_policy SET epoch=epoch+1 WHERE singleton=1");
+  run("UPDATE lab_dec23_once SET pkcs=NULL,spki=NULL,expires=0");
+  return state();
+ }
  // Recheck the active owner session in the same transaction as the access change.
  const actor=first("SELECT kind FROM monitor_sessions WHERE digest=? AND ended IS NULL AND expires>?",event.digest,now);
  // One-time migration while sharing is off. Never fall back to the main

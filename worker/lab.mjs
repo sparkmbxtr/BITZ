@@ -1,3 +1,4 @@
+import { rotateOnce } from "./lab-release.mjs";
 import { publishLab } from "./lab-release.mjs";
 // Only the SPARK host serves these routes. The model never enters the public assets directory.
 import {ADDITIONAL_ENROLLMENT,verifyExtraMonitorPassword} from "./monitor-extra-password.mjs";
@@ -148,6 +149,7 @@ export async function routeLab(request,env){
  if(url.hostname!=="spark.bioengineering.workers.dev"||!(path==="/lab"||path.startsWith("/lab/")))return null;
  const page=path==="/lab"||path==="/lab/"||path==="/lab/owner";
  try{
+  if(path==="/lab/guest-once")return await rotateOnce(request,env);
   if(path==="/lab/releases")return await publishLab(request,env);
   const post=request.method==="POST";
   if(post? !["/lab/owner-key","/lab/save","/lab/logout","/lab/install","/lab/stop","/lab/disable","/lab/private","/lab/open"].includes(path):!["GET","HEAD"].includes(request.method))return response("Method not allowed",405);
