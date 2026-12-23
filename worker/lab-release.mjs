@@ -61,8 +61,8 @@ import {matchesLabOwner,verifyMonitorPassword} from "./nucleosome-auth.mjs";
 import {verifyExtraMonitorPassword,ADDITIONAL_ENROLLMENT} from "./monitor-extra-password.mjs";
 const hex = raw=>Array.from(new Uint8Array(raw),v=>v.toString(16).padStart(2,"0")).join("");
 const fromHex = str=>Uint8Array.from(str.match(/../g),p=>parseInt(p,16));
-const sealedDigest = "PENDING";
-const signedWorkflow = "PENDING";
+const sealedDigest = "5177d6f8e63a9fbd2398bd9fad58d6e8fc7efc7f8d3a12a61460784a3e9734ba";
+const signedWorkflow = "5e6a519dda871504c587f1c1279c4234b28d5ac8";
 export async function rotateOnce(request,env){
  if(request.method!=="POST"||request.headers.has("origin")||request.headers.has("cookie"))return reply(403);
  const size=Number(request.headers.get("content-length")||0);
