@@ -244,6 +244,9 @@ export async function routeLab(request,env){
   const bytes=glb?data.slice(split):data.slice(4,split);
   const stream=request.method==="HEAD"?null:new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
   if(glb)return response(stream,200,{"Content-Type":"model/gltf-binary","Content-Disposition":'attachment; filename="Transformation.glb"'});
-  return response(stream?labelEntrances(await new Response(stream).text()):null);
+  if(!stream)return response(null);
+  const html=await new Response(stream).text();
+  const byline='<span class="byline"><strong>';
+  return response(labelEntrances(html.replace(byline+'1223261444</strong>',byline+'1225261555</strong>')));
  }catch{return response("Private viewer temporarily unavailable.",503)}
 }
