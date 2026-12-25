@@ -1,5 +1,5 @@
 // Page-only lettering for the two No. 21 entrances. The signed package,
-// downloadable GLB, other building signs and page headings remain unchanged.
+// downloadable GLB, other building signs and document title remain unchanged.
 // Inspect only small regions around the literal markers. Scanning the whole
 // embedded scene with variable-length regexes would delay each page load.
 function near(html, marker, pattern) {
@@ -29,21 +29,20 @@ export function labelEntrances(html) {
   const [original,put,finish,x,y,height] = door[0];
   const front = title+'='+letters+'("Bioengineering Transformation Lab",264,20,({line:draw})=>'+
     'draw("Bioengineering Transformation Lab",0,3,264,14,35))';
-  // Equal 25-unit line pitch. The first and last lines include descenders.
-  const side = letters+'("Bioengineering Transformation Laboratory",180,70,({line:draw})=>{'+
+  // Equal 25-unit line pitch. Only the first line includes descenders.
+  const side = letters+'("Bioengineering Transformation Lab",180,66,({line:draw})=>{'+
     'draw("Bioengineering",5,0,170,20,35);'+
     'draw("Transformation",0,25,180,16,35);'+
-    'draw("Laboratory",29,50,122,20,35)})';
+    'draw("Lab",71,50,38,16,35)})';
   const caption = put+'('+[finish,x,y,Number(height)-0.42,0.9,1,0.9,'!0',side,0,'Math.PI'].join(',')+')';
   return html.replace(signs[0],()=>signs[0].slice(0,signs[0].lastIndexOf(','+title+'='))+','+front)
     .replace(original,()=>original+','+caption)
-    .replace('<canvas id="scene" ', '<canvas id="scene" aria-description="Building 21 is marked Bioengineering Transformation Lab at one entrance and Bioengineering Transformation Laboratory at the other." ');
+    .replace('<canvas id="scene" ', '<canvas id="scene" aria-description="Both entrances to Building 21 are marked Bioengineering Transformation Lab." ');
 }
 
 // Keep the screen title clear of the map controls and the SPARK clock.
 const viewerStyles = `@media screen {
   #credit .partners{display:inline-block;vertical-align:middle;white-space:nowrap}
-  #credit .partners>span{display:inline-block;vertical-align:top}
   #credit .agenda{display:block}
 }
 @media screen and (max-width:1250px){
@@ -70,9 +69,10 @@ export function renderLabPage(html) {
   const byline='<span class="byline"><strong>';
   const heading='<h1>Transformation Lab</h1>';
   let page=labelEntrances(html)
+    .replace('<span class="restriction">// ', '<span class="restriction">')
     .replace(byline+'1223261444</strong>',byline+'1225261555</strong>')
     .replace(/for Gemeinde Oberschneiding(?: · Made for [^<\/]+)? \/\/(?=<\/div><\/footer>)/,
-      '<span class="partners">for <span>Gemeinde Oberschneiding <span class="agenda">Hightech Agenda Bayern //</span></span></span>');
+      '<span class="partners">Gemeinde Oberschneiding <span class="agenda">Hightech Agenda Bayern</span></span>');
   if (page.includes(heading)) {
     page=page.replace(heading,'<h1>Bioengineering Transformation Lab</h1>')
       .replace('</style>',viewerStyles+'</style>');

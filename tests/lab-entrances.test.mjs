@@ -20,7 +20,7 @@ test('Building 21 uses one road-facing line and three centred lines on the narro
     const rows = [];
     make({line:(s,x,y,width,height)=>{
       assert.ok(x>=0 && y>=0 && x+width<=w && y+height<=h);
-      if (name.endsWith('Laboratory')) { assert.equal(2*x+width,w); tops.push(y); }
+      if (name==='Bioengineering Transformation Lab' && w===180) { assert.equal(2*x+width,w); tops.push(y); }
       rows.push(s);
     }});
     return rows;
@@ -30,7 +30,7 @@ test('Building 21 uses one road-facing line and three centred lines on the narro
   const front = run(text,(...args)=>lines.push(args[8]),{});
   assert.equal(tops[1]-tops[0],tops[2]-tops[1]);
   assert.deepEqual(front,['Bioengineering Transformation Lab']);
-  assert.deepEqual(lines,[['21'],['21'],['Bioengineering','Transformation','Laboratory']]);
+  assert.deepEqual(lines,[['21'],['21'],['Bioengineering','Transformation','Lab']]);
 });
 
 test('Leave unrelated or ambiguous model versions unchanged',()=>{
@@ -41,13 +41,13 @@ test('Leave unrelated or ambiguous model versions unchanged',()=>{
 
 test('The viewer header and byline change without affecting the logo clock or document title',()=>{
   const head='<title>Transformation Lab</title><style></style><time>1223261444</time>';
-  const footer='<footer><div id="credit">// RESTRICTED <span class="byline"><strong>1223261444</strong> '+
+  const footer='<footer><div id="credit"><span class="restriction">// <b class="restricted">RESTRICTED</b></span> <span class="byline"><strong>1223261444</strong> '+
     '<b>CSR#BAYERN</b></span> for Gemeinde Oberschneiding · Made for A, B, C //</div></footer>';
   const result=renderLabPage(head+html+footer);
   assert.ok(result.startsWith('<title>Transformation Lab</title>'));
   assert.ok(result.includes('<time>1223261444</time><h1>Bioengineering Transformation Lab</h1>'));
-  assert.ok(result.includes('// RESTRICTED <span class="byline"><strong>1225261555</strong> <b>CSR#BAYERN</b>'));
-  assert.ok(!result.includes('Made for'));
-  assert.ok(result.endsWith('<span class="partners">for <span>Gemeinde Oberschneiding <span class="agenda">Hightech Agenda Bayern //</span></span></span></div></footer>'));
+  assert.ok(result.includes('<span class="restriction"><b class="restricted">RESTRICTED</b></span> <span class="byline"><strong>1225261555</strong> <b>CSR#BAYERN</b>'));
+  assert.doesNotMatch(result.split('<footer>')[1],/\/\/|\bfor\b/);
+  assert.ok(result.endsWith('<span class="partners">Gemeinde Oberschneiding <span class="agenda">Hightech Agenda Bayern</span></span></div></footer>'));
   assert.equal(renderLabPage(result),result);
 });
