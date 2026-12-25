@@ -131,6 +131,77 @@ export function dyadModel(data) {
       for(let d=Math.max(view.start,h.start);d<=Math.min(view.end,h.end);d++)
         masks.set(d,(masks.get(d)||0)|h.mask);
     }
+    // Rank coordinates by distinct condition tracks within a fixed radius.
+    // Count each track once even when it supplies several calls in the band.
+    function support(events,radius,centre){
+      events.sort((a,b)=>a[0]-b[0]);
+      const values=[],counts=new Map(),active=new Map();
+      let left=0,right=0;
+      for(const [x] of events){
+        if(counts.has(x))continue;
+        while(right<events.length&&events[right][0]<=x+radius){
+          const id=events[right++][1];
+          active.set(id,(active.get(id)||0)+1);
+        }
+        while(left<events.length&&events[left][0]<x-radius){
+          const id=events[left++][1],n=active.get(id);
+          if(n===1)active.delete(id);else active.set(id,n-1);
+        }
+        values.push(x);counts.set(x,active.size);
+      }
+      values.sort((a,b)=>counts.get(b)-counts.get(a)||Math.abs(a-centre)-Math.abs(b-centre)||a-b);
+      return {values,counts};
+    }
+    // Decide the dyad and one observation per condition before inspecting
+    // controls. Unpaired, disabled and out-of-range controls cannot change it.
+    if(options.anchor){
+      const {centre,dyad,mock,dyadTol,mockTol}=options.anchor;
+      const positions=[];
+      for(const t of rows){
+        const active=T[t.i].coords[c]||[];
+        for(let j=lower(active,view.start);j<active.length&&active[j]<=view.end;j++){
+          const x=active[j];
+          if(!aligned||(masks.get(x)&t.bit))positions.push([x,t.i]);
+        }
+      }
+      const ds=support(positions,dyadTol,centre);
+      const d=dyad??(ds.counts.has(centre)?centre:ds.values[0]??null);
+      const supporting=new Map();
+      for(const [x,id] of positions){
+        if(d===null||Math.abs(x-d)>dyadTol)continue;
+        if(!supporting.has(id)||Math.abs(x-d)<Math.abs(supporting.get(id)-d))supporting.set(id,x);
+      }
+      const observations=[],mocks=[];
+      for(const t of rows){
+        if(!supporting.has(t.i))continue;
+        const x=supporting.get(t.i),row=pair(t,c,x),choices=[];
+        if(valid&&scope.includes(t)&&row.m!==null){
+          const a=row.control,end=Math.min(view.end,x+max);
+          for(let j=lower(a,Math.max(view.start,x-max));j<a.length&&a[j]<=end;j++){
+            const delta=a[j]-x,gap=Math.abs(delta);
+            if(gap<min||(side==="left"&&delta>=0)||(side==="right"&&delta<=0))continue;
+            if(nearestOnly&&gap!==Math.abs(row.delta))continue;
+            choices.push(a[j]);mocks.push([a[j],t.i]);
+          }
+        }
+        observations.push({...row,closest:row.m,choices});
+      }
+      const ms=support(mocks,mockTol,d);
+      const m=mock??ms.values[0]??null;
+      for(const row of observations){
+        const candidate=nearest(row.choices,m);
+        row.m=candidate!==null&&Math.abs(candidate-m)<=mockTol?candidate:null;
+        row.delta=row.m===null?null:row.m-row.d;
+        row.pairKey=row.i+"_"+row.d;
+        row.mockState=row.mock===null?"Unassigned":!scope.some(t=>t.i===row.i)?"Shared control off":
+          row.m!==null?"In tolerance":row.choices.length?"Outside mock tolerance":"No qualifying mock";
+      }
+      const matched=observations.filter(r=>r.m!==null);
+      const reference={ds,ms,d,m,dyadTol,mockTol,support:observations.length,
+        conditions:matched.length,controls:new Set(matched.map(r=>r.mock)).size};
+      return {valid,scope,total:observations.length,dyads:observations.length,reference,
+        page:(offset,size)=>observations.slice(offset,offset+size)};
+    }
     if(valid)for(const t of scope){
       const active=T[t.i].coords[c]||[],control=T[t.mock].coords[c]||[];
       if(!control.length)continue;
@@ -173,7 +244,7 @@ export function dyadModel(data) {
       }
       return found;
     }
-    return {valid,scope,total,dyads,page};
+    return {valid,scope,total:next,dyads,page};
   }
   // MT screening starts with agreement, before looking at controls. A condition
   // with a competing mock must never disappear just to improve the gap score.

@@ -328,3 +328,43 @@ test("visible MT pairs respect shared control opt-in, aligned track masks and fu
   assert.equal(query({},aligned).total,4);
   assert.deepEqual(query({max:0},aligned).page(0,3).map(t=>t.i),[24,23]);
 });
+
+test("one location ranks dyad support independently of controls and counts each condition once",()=>{
+  const tracks=fixtureTracks();
+  tracks[0].coords.I=[1000,1050,2100];tracks[1].coords.I=[1000,2102];tracks[2].coords.I=[1002];tracks[4].coords.I=[1000];
+  tracks[6].coords.I=[1500,1503,1510];tracks[7].coords.I=[1501];tracks[8].coords.I=[1512];
+  const {catalog,windowPairs}=dyadModel({tracks,lengths:{I:3000}});
+  const find=(anchor={},options={})=>windowPairs(catalog.filter(t=>[0,1,2,4].includes(t.i)),"I",{start:1,end:3000,w:3000},
+    {min:0,max:3000,side:"both",anchor:{centre:2000,dyadTol:0,mockTol:0,...anchor},...options});
+  const exact=find();
+  assert.equal(exact.reference.ds.values[0],1000);
+  assert.equal(exact.reference.d,1000);
+  assert.equal(exact.reference.support,3);
+  assert.equal(exact.reference.conditions,1);
+  assert.deepEqual(exact.page(0,20).map(r=>[r.i,r.d,r.m]),[[0,1000,1500],[1,1000,null],[4,1000,null]]);
+  const wider=find({mockTol:1,mock:1500});
+  assert.equal(wider.reference.conditions,2);
+  assert.equal(wider.reference.support,3);
+  const none=find({mock:1500},{min:0,max:0});
+  assert.equal(none.reference.conditions,0);
+  assert.deepEqual(none.page(0,20).map(r=>r.d),[1000,1000,1000]);
+  const all=find({dyad:1000,mock:1500,dyadTol:50,mockTol:12});
+  assert.equal(all.reference.support,4);
+  assert.equal(all.reference.conditions,3);
+  assert.equal(all.reference.ms.counts.get(1500),3);
+  assert.deepEqual(all.page(0,20).map(r=>r.d),[1000,1000,1002,1000]);
+  assert.equal(find({dyad:1000,dyadTol:1}).reference.support,3);
+  assert.equal(find({dyad:1000,dyadTol:2}).reference.support,4);
+});
+
+test("one location keeps the selected dyad separate and reports shared Chd1 support",()=>{
+  const tracks=fixtureTracks();
+  tracks[23].coords.I=[1000,1263];tracks[24].coords.I=[1000];tracks[31].coords.I=[1557];
+  const {catalog,windowPairs}=dyadModel({tracks,lengths:{I:3000}});
+  const find=shared=>windowPairs(catalog.filter(t=>[23,24].includes(t.i)),"I",{start:1,end:3000,w:3000},
+    {min:0,max:3000,shared,side:"both",anchor:{centre:1000,dyadTol:0,mockTol:0}});
+  assert.equal(find(false).reference.support,2);
+  assert.equal(find(false).reference.conditions,0);
+  assert.equal(find(true).reference.controls,1);
+  assert.deepEqual(find(true).page(0,20).map(r=>[r.d,r.m]),[[1000,1557],[1000,1557]]);
+});

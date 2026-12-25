@@ -319,6 +319,25 @@ footer{margin-top:8px}
  #gapPages{margin-left:0}
  #mtOptions .seg{flex-wrap:wrap}
 }
+#mtLocationMode{margin-bottom:7px}
+#mtLocationMode .seg{flex-wrap:wrap}
+#mtWindow .seg button[aria-pressed=true]{color:white;background:#075e59;border-color:#075e59}
+#mtSupport{font-weight:600;color:#155b57}
+#mtTolerances{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,490px),1fr));gap:7px;margin:6px 0}
+.tolerance{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:6px 9px;border-radius:6px;background:#e1f3ee;color:var(--green)}
+.tolerance.mockTol{background:#fcf0e5;color:var(--amber)}
+.tolerance label{flex-direction:row;align-items:center;color:inherit;gap:6px;max-width:100%}
+.tolerance label:last-child{flex:1 1 255px}
+.tolerance select{max-width:100%}
+.tolerance input[type=range]{padding:0;min-height:26px;margin:0;flex:1;width:90px;accent-color:currentColor;color:inherit;cursor:pointer;touch-action:pan-y}
+.tolerance output{min-width:52px;text-align:right}
+#mtWindow .tolerance select{font-weight:650}
+#lanes .locationGroup{color:#0a504a;background:#d9ecea;border-top:1px solid #9dbfbe}
+@media(max-width:550px){
+ #mtWindow #mtLocationMode strong{flex-basis:auto}
+ .tolerance label:first-child{width:100%}
+ .tolerance select{flex:1}
+}
 @media print{#mtBar button,#mtReview button{display:none}}
 `;
 
