@@ -43,6 +43,28 @@ ${workspaceNavigation("remodelers")}</header>
 <div class="matchButtons"><button id="soloRanks" aria-expanded="false" aria-controls="soloBox">Top by remodeler</button><button id="hitPrev" aria-label="Previous match in rank order" title="Previous in rank order">‹</button><button id="bestMatch" title="Jump to the best-ranked match on this chromosome">Best on chr</button><button id="hitNext" aria-label="Next match in rank order" title="Next in rank order">›</button>
 <button id="toggleRank" aria-expanded="false" aria-controls="rankBox">Ranked list ▾</button></div>
 </div>
+<div id="mtBar">
+<button id="mtToggle" aria-expanded="false" aria-controls="mtOptions">MT pairs</button>
+<span id="mtIntro">Find coincident dyads with distant mocks · 500–1,000 bp</span>
+<div id="mtOptions" hidden>
+<div class="mtLine">
+<label>Min bp<input id="mtMin" type="number" min="0" max="10000" value="500"></label>
+<label>Max bp<input id="mtMax" type="number" min="0" max="10000" value="1000"></label>
+<label>Choose mock<select id="mtOrder"><option value="far">Farthest in range</option><option value="target">Closest to target</option></select></label>
+<label id="mtTargetLabel" hidden>Target bp<input id="mtTarget" type="number" min="0" max="10000" value="750"></label>
+<label>Mock side<select id="mtSide"><option value="both">Either side</option><option value="left">Left (−)</option><option value="right">Right (+)</option></select></label>
+<label class="mtCheck"><input id="mtNearest" type="checkbox">Nearest mock must qualify</label>
+<label class="mtCheck"><input id="mtFit" type="checkbox">Both cores in 1,500 bp</label>
+<label class="mtCheck"><input id="mtIsolate" type="checkbox">No other calls in insert</label>
+</div>
+<div class="mtLine">
+<span>Quick picks</span><button id="mtChd">Chd1 · yeast + shared mock</button><button id="mtCt">Ct · four 4 h tracks</button>
+<button id="mtDefault">500–1,000 bp · exact</button>
+<button id="mtPlot">Show alignment ↓</button><button id="mtExport">MT pairs CSV</button>
+</div>
+<p id="mtSummary" role="status"></p>
+<p>Positions only. Read counts are unavailable for both tracks. A distant call may coexist with a closer mock and does not establish movement. Verify fragment support before choosing a construct.</p>
+</div></div>
 <div class="hitFoot"><span id="hitKey"><i class="tier1"></i>Top 10% <i class="tier2"></i>To 50% <i class="tier3"></i>Lower half</span><span id="hitNow"></span></div>
 <div class="topStatus"><span id="rankStatus" aria-live="polite"></span><button class="hitLink" id="genomeBest" hidden></button></div>
 <details id="audit">
@@ -72,7 +94,7 @@ ${workspaceNavigation("remodelers")}</header>
 <div class="pages"><button id="pageBack">‹ Previous</button><span id="pageLabel"></span><button id="pageNext">Next ›</button></div>
 </div></div>
 <div class="row filters">
-<div class="hist window"><label for="zoom">Window</label><div class="steps"><button id="left" aria-label="Pan left">←</button><select id="zoom" aria-label="Window"><option value="31">31 bp</option><option value="147">147 bp</option><option value="301">301 bp</option><option value="1500">1,500 bp</option><option value="2000" selected>2,000 bp</option><option value="10000">10 kb</option><option value="50000">50 kb</option><option value="0">Full chromosome</option></select><button id="right" aria-label="Pan right">→</button></div></div>
+<div class="hist window"><label for="zoom">Window</label><div class="steps"><button id="left" aria-label="Pan left">←</button><select id="zoom" aria-label="Window"><option value="31">31 bp</option><option value="147">147 bp</option><option value="301">301 bp</option><option value="1500">1,500 bp</option><option value="2000" selected>2,000 bp</option><option value="2501">2,501 bp</option><option value="10000">10 kb</option><option value="50000">50 kb</option><option value="0">Full chromosome</option></select><button id="right" aria-label="Pan right">→</button></div></div>
 <div class="hist"><span>Histones</span><div class="seg" id="hist"><button data-v="hs" aria-pressed="false">Human</button><button data-v="sc" aria-pressed="false">Yeast</button><button data-v="dm" aria-pressed="false">Drosophila</button><button data-v="" aria-pressed="true">All</button></div></div>
 <label>Comparison<select id="filter"><option value="">All rows</option><option value="matched">4 h filename match</option><option value="shared">Shared · provisional</option><option value="unpaired">Unpaired · no assignment</option><option value="near">Gap ≤5 bp</option><option value="far">Gap &gt;5 bp</option></select></label>
 <button id="reset">Reset</button><span id="counts" aria-live="polite"></span>
@@ -88,6 +110,7 @@ ${workspaceNavigation("remodelers")}</header>
 <strong id="alignState" role="status"></strong>
 <label id="extraLabel" hidden><input type="checkbox" id="extraRows"> Show other selected rows <span id="extraCount"></span></label>
 </div>
+<div id="mtReview" hidden></div>
 <div class="chart">
 <div class="frozen">
 <details id="visualLegend">
@@ -97,7 +120,7 @@ ${workspaceNavigation("remodelers")}</header>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><path class="forward" d="M0 1h25v7H0z"/><path class="reverse" d="M8 11h24v7H8z"/><path stroke="white" fill="none" stroke-width="1.5" d="M19 2l3 2.5L19 7m-5 5l-3 2.5 3 2.5"/></svg>Blue gene bars</dt><dd>Bars show annotated yeast genes within the window. Upper dark blue reads right (›), lower light blue reads left (‹). <b id="keyGenes"></b></dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect x="1" y="1" width="30" height="17" fill="#cbe9e9"/><path d="M16 1v17" stroke="#00695d" stroke-width="2"/></svg>Pale green band</dt><dd>The <b>147 bp</b> guide spans 73 bases on either side of the selected base plus the base itself. It stays fixed across rows. <b id="keyBand"></b></dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><circle class="active" cx="16" cy="9.5" r="6.8"/></svg>Green circle</dt><dd>The upper line marks the remodeler dyad nearest the selected base. A dyad is the centre of a nucleosome. Circle size carries no information about signal strength.</dd></div>
-<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect class="mock" x="9.5" y="3" width="13" height="13"/></svg>Red-orange square</dt><dd>When available, the lower line marks the assigned mock call nearest <b>that row’s green circle</b>. Mock means incubation without remodeler. Equal distances favour the lower coordinate.</dd></div>
+<div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect class="mock" x="9.5" y="3" width="13" height="13"/></svg>Red-orange square</dt><dd>In MT pairs, the square shows the chosen in-range mock for a contributing row. Otherwise the lower line marks the assigned mock call nearest <b>that row’s green circle</b>. Mock means incubation without remodeler. Equal distances favour the lower coordinate.</dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><path d="M2 4v10m5-10v10m5-10v10" stroke="#007969" stroke-width="2"/><path class="bridge" d="M17 5l7 10"/><path class="mock" d="M25 9V0l7 4.5Z"/></svg>Ticks and arrows</dt><dd>Faint ticks mark other calls and can merge at wide zoom. Arrows point to off-screen calls. The grey connector joins a pair. It cannot establish movement of one nucleosome.</dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><text x="16" y="16" fill="#a3400b" font-size="17" text-anchor="middle" font-weight="700">Δ</text></svg>Signed gap</dt><dd><b>Δ = mock − remodeler.</b> Negative puts the mock left, positive right. Zero means the same base. Underlining marks |Δ| ≤ 5 bp. <b id="keyGaps"></b></dd></div>
 <div><dt><svg viewBox="0 0 32 19" aria-hidden="true"><rect x="5" y="1" width="22" height="17" fill="#cbe9e9"/><path d="M16 0v19" stroke="#00695d" stroke-width="2"/><path d="M1 0v19M31 0v19" class="edge"/></svg>Zoom and click</dt><dd>A 147 bp band looks narrower at 2,000 bp than at 301 bp. Dashed lines mark the proposed 1,500 bp insert edges when visible. Click the plot to recenter or a row label to inspect the pair.</dd></div>
@@ -126,7 +149,7 @@ ${workspaceNavigation("remodelers")}</header>
 <div class="guide"><p><b>Matching locations.</b> The Atlas locus menu follows Rank by. It lists the leading windows, then remaining ranked atlas centres and unranked bookmarks. Ranks are genome-wide, including when the list is restricted to one chromosome. Only exact centres carry an atlas ID. The strip uses all selected calls on each chromosome, including loci outside the atlas. A group extends only as far as the maximum span allows, measured from the first to the last dyad. By default, the highest-ranked window is kept first and weaker overlapping windows are skipped. Select All windows in Ranked list to inspect those alternatives. The marker uses the lower middle coordinate. Mapped Ct screen results keep the four-track anchor even when both 8 h tracks are added. If marks coincide at screen resolution, the highest rank appears on top. Open Ranked list to inspect them individually.</p>
 <p><b>Evidence.</b> Agreement ranks use genomic dyads across the selected conditions. A shared control is a provisional reference for several tracks. It enters mock-based ranking only when explicitly selected. Unpaired tracks never contribute a mock gap. A large gap may reflect a missing call. Colour shows rank within the selection. It cannot establish statistical confidence or nucleosome movement.</p>
 <p><b>Coordinates.</b> Positions are 1-based on sacCer3. The vertical line marks the selected base. A pale band spans ±73 bp around the viewing centre and dashed boundaries mark the 1,500 bp insert when visible. Blue bars show SGD genes. The reference does not confirm the clone sequence.</p>
-<p><b>Each row has its own reference.</b> Select the remodeler call closest to the chosen base on that chromosome. Find the nearest call in its assigned mock relative to that remodeler dyad. Ties use the lower coordinate. A negative Δ places mock to the left. Arrows mark off-screen calls. Large gaps do not establish movement of the same nucleosome.</p>
+<p><b>Each row has its own reference.</b> Select the remodeler call closest to the chosen base on that chromosome. By default, find the nearest call in its assigned mock relative to that remodeler dyad. In MT pairs, the search considers every assigned call in the chosen range. Ties use the lower coordinate. A negative Δ places mock to the left. Arrows mark off-screen calls. Large gaps do not establish movement of the same nucleosome.</p>
 <p><b>Histones and DNA.</b> All six CtINO80ΔN conditions (4 h and 8 h) use Drosophila histones (dm) on yeast DNA. Ct identifies the fungal remodeler. All coordinates use the yeast sacCer3 reference. The other series use yeast (sc, including the separately labelled scz track) or human (hs) histones. Choose All to compare positions across histone sources. A shared dyad or a difference across these groups cannot isolate the effect of the enzyme or the histones.</p>
 <p><b>Controls.</b> The four Ct 4 h pairs match by filename, including dm_sc, assembly degree and concentration. Histone identity alone cannot assign either extra mock to an 8 h sample. Other lowad tracks use the shared sc or hs control provisionally. U indicates no time suffix. Shared controls do not establish identical incubation times or independent replicates. The two 8 h samples and RSC scz lack an assigned control. No mock track has a mitochondrial call, so chrM has no paired gaps.</p>
 <p><b>Reading the plot.</b> Combine adds or removes remodelers. Solo selects one enzyme. Changing a filter, span or ranking opens the first qualifying window in the active scope. Max span 0 bp requires all contributing dyads to coincide at one base. Choose All conditions to require every eligible track. Overlap allows a subset. The gap to mock and the width of the viewing window are separate measurements. Top by remodeler scores the selected conditions for each enzyme separately using the active filters and ranking metric. Each eligible remodeler applies after row filters. Check the names excluded from the search. All restores the group for the selected histones. Use the chromosome strip, click a position in a track or search by gene, candidate ID or coordinate. Click the row label for filenames and the inferred 147 bp core. At wide zoom, overlapping ticks merge. A 5 bp gap is an exploratory cutoff. Missing high-confidence calls cannot rule out weaker signal.</p></div>

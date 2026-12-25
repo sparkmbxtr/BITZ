@@ -276,5 +276,23 @@ footer{margin-top:8px}
 #lanes .contextTitle{color:#516174;background:#e9eff4}
 #hitScope{max-width:100%}
 @media(max-width:600px){.alignmentBar{padding:9px 10px;font-size:12px}.tools #hitScope{font-size:12px}}
+
+#mtBar{display:flex;align-items:center;gap:7px 12px;flex-wrap:wrap;border-block:1px solid #c2dcd9;margin:8px 0;padding:7px 0;color:#315563;font-size:12px}
+#mtBar #mtToggle,#mtBar #mtExport{background:#08675e;color:white;font-weight:650;border-color:#08675e}
+#mtBar #mtToggle[aria-expanded=true]{background:white;color:#08675e}
+#mtOptions{width:100%;min-width:0}
+.mtLine{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.mtLine+.mtLine{margin-top:7px}
+.mtLine label{flex-direction:row;align-items:center;gap:5px;min-width:0}
+#mtBar input[type=number]{width:75px;min-height:28px;padding:3px 4px}
+#mtBar p{margin:5px 0 0;line-height:1.45}
+#mtSummary{font-weight:600;color:#09594e}
+#mtReview{padding:9px 20px;background:#fff7e6;border-block:1px solid #ebd5af;color:#634511;font-size:12px;line-height:1.5}
+#mtReview select{max-width:100%;font-size:12px}
+#mtReview label{max-width:100%;flex-wrap:wrap}
+#mtBar .mtWarn,#mtSummary.mtWarn,.mtWarn{color:#953600}
+#mtBar button:hover{border-color:var(--green)}
+@media(max-width:620px){#mtReview{padding:8px 10px}.mtLine{gap:7px}#mtIntro{flex:1;min-width:150px}.mtLine label{flex-wrap:wrap}}
+@media print{#mtBar button,#mtReview button{display:none}}
 `;
 

@@ -117,11 +117,59 @@ export function dyadModel(data) {
     }
     return {scope,hits};
   }
+  // MT screening starts with agreement, before looking at controls. A condition
+  // with a competing mock must never disappear just to improve the gap score.
+  function mtScan(rows,mode,limit,shared,mt){
+    const scope=rows.filter(t=>t.pairing==="matched"||(shared&&t.pairing==="shared"));
+    const {min,max,target,order,side,nearestOnly,fit,isolated}=mt;
+    if(![min,max,target].every(Number.isInteger)||min<0||max<min||max>10000||
+        (order==="target"&&(target<min||target>max)))return {scope,hits:[],invalid:true};
+    const {hits:windows}=scan(scope,"",mode,limit,null,shared);
+    const hits=[];
+    for(const h of windows){
+      const start=h.p-750,end=h.p+749,complete=start>=1&&end<=lengths[h.c];
+      const inside=x=>complete&&x-73>=start&&x+73<=end;
+      const count=a=>lower(a,end+1)-lower(a,start);
+      const pairs=[];
+      for(const t of scope){
+        if(!(h.mask&t.bit))continue;
+        const {active,control,d,m:closest}=pair(t,h.c,h.p);
+        if(closest===null)break;
+        const otherDyads=count(active)-1, localMocks=count(control);
+        const choices=[];
+        for(let i=lower(control,d-max);i<control.length&&control[i]<=d+max;i++){
+          const m=control[i],delta=m-d,gap=Math.abs(delta);
+          if(gap<min||(side==="left"&&delta>=0)||(side==="right"&&delta<=0))continue;
+          if(nearestOnly&&gap!==Math.abs(closest-d))continue;
+          const fits=inside(d)&&inside(m);
+          const otherMocks=localMocks-Number(m>=start&&m<=end);
+          if((fit&&!fits)||(isolated&&(!fits||otherDyads||otherMocks)))continue;
+          const error=order==="target"?Math.abs(gap-target):-gap;
+          choices.push({m,delta,gap,fits,otherMocks,error});
+        }
+        if(!choices.length)break;
+        choices.sort((a,b)=>a.error-b.error||a.m-b.m);
+        pairs.push({i:t.i,control:t.mock,d,closest,otherDyads,choices});
+      }
+      if(pairs.length!==h.n)continue;
+      const winners=pairs.map(r=>r.choices[0]);
+      const gaps=winners.map(w=>w.gap);
+      h.lo=Math.min(...gaps);h.hi=Math.max(...gaps);
+      h.mt={pairs,complete,controls:new Set(pairs.map(r=>r.control)).size,
+        closer:pairs.filter(r=>Math.abs(r.closest-r.d)<r.choices[0].gap).length,
+        fits:winners.every(w=>w.fits),
+        extra:pairs.filter(r=>r.otherDyads||r.choices[0].otherMocks).length,
+        worst:Math.max(...winners.map(w=>w.error))};
+      hits.push(h);
+    }
+    return {scope,hits};
+  }
   function rankHits(hits,criterion,distinct=false) {
     const order=new Map(Object.keys(lengths).map((k,i)=>[k,i]));
     // Coverage is primary. A gap of zero is a measured value. Missing comparisons stay missing.
     function quality(a,b){
       if(a.n!==b.n)return b.n-a.n;
+      if(a.mt&&b.mt)return a.mt.worst-b.mt.worst||a.span-b.span;
       if(criterion!=="span"){
         if(a.paired!==b.paired)return b.paired-a.paired;
         const gap=criterion==="far"?b.lo-a.lo:a.hi-b.hi;
@@ -154,7 +202,7 @@ export function dyadModel(data) {
     const scope=selection.filter(t=>!histone||t.histone===histone);
     return [...new Set(scope.map(t=>t.name))].map(enzyme=>{
       const group=scope.filter(t=>t.name===enzyme);
-      const {scope:rows,hits}=scan(group,filter,mode,span,mode==="ct"?ctSubset:null,shared);
+      const {scope:rows,hits}=options.mt?mtScan(group,mode,span,shared,options.mt):scan(group,filter,mode,span,mode==="ct"?ctSubset:null,shared);
       const ranked=rankHits(hits.filter(h=>rank==="span"||h.paired),rank,distinct);
       return {enzyme,rows,best:ranked.filter(h=>h.rank===1)};
     });
@@ -261,7 +309,7 @@ export function dyadModel(data) {
     return origin+". Intergenic means the centre lies outside the annotated gene intervals. "+
       (around.length?"The inferred 147 bp window overlaps "+around.join(" and ")+".":"The inferred 147 bp window overlaps no listed gene.");
   }
-  return {catalog,lower,nearest,pair,bounds,scan,rankHits,leaders,reverseScan,checkOrder,atlasOrder,annotation};
+  return {catalog,lower,nearest,pair,bounds,scan,mtScan,rankHits,leaders,reverseScan,checkOrder,atlasOrder,annotation};
 }
 
 // Decode the pinned UCSC sacCer3.2bit file. Its index contains 17 chromosomes with no N blocks.

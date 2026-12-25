@@ -231,3 +231,63 @@ test("atlas menus keep global ties, exact coordinates, alternative windows and u
   assert.match(annotation(loci[1]),/Drosophila.*lies in A/);
   assert.deepEqual(atlasOrder(loci,[]).other,loci);
 });
+
+const mtRange={min:500,max:1000,side:"both",order:"far",target:0};
+test("MT checks every eligible condition and all in-band calls without hiding nearer controls",()=>{
+  const tracks=fixtureTracks();
+  tracks[0].coords.I=[2500];tracks[1].coords.I=[2501];
+  tracks[6].coords.I=[1499,1500,2000,2001,2502,3000,3500,3501];
+  tracks[7].coords.I=[3001];
+  const {catalog,mtScan}=dyadModel({tracks,lengths:{I:5000}});
+  const find=(options={},span=1)=>mtScan(catalog.slice(0,2),"all",span,false,{...mtRange,...options});
+  assert.equal(find({},0).hits.length,0);
+  const [h]=find().hits;
+  assert.deepEqual([h.n,h.p,h.span,h.lo,h.hi,h.mt.closer,h.mt.controls],[2,2500,1,500,1000,1,2]);
+  assert.deepEqual(h.mt.pairs[0].choices.map(x=>x.delta),[-1000,1000,-500,500]);
+  assert.equal(h.mt.pairs[0].closest,2502);
+  assert.equal(find({nearestOnly:true}).hits.length,0);
+  assert.equal(find({side:"left"}).hits.length,0);
+  assert.equal(find({side:"right"}).hits[0].mt.pairs[0].choices[0].m,3500);
+  assert.equal(find({order:"target",target:510}).hits[0].mt.pairs[0].choices[0].m,2000);
+  for(const params of [{min:NaN},{min:1001},{max:10001},{min:1.5},{order:"target",target:499}])
+    assert.equal(find(params).invalid,true);
+  tracks[7].coords.I=[];
+  assert.equal(find().hits.length,0);
+});
+
+test("MT scores the worst contributing gap or target error, with ties and coverage first",()=>{
+  const tracks=fixtureTracks();
+  for(const i of [0,1])tracks[i].coords.I=[2000,6000,10000,14000];
+  tracks[2].coords.I=[14000];
+  tracks[6].coords.I=[3000,6800,10800,14500];
+  tracks[7].coords.I=[2700,6800,10800,14500];
+  tracks[8].coords.I=[14500];
+  const {catalog,mtScan,rankHits}=dyadModel({tracks,lengths:{I:18000}});
+  const find=opts=>rankHits(mtScan(catalog.slice(0,3),"overlap",0,false,{...mtRange,...opts}).hits,"far");
+  assert.deepEqual(find({}).map(h=>[h.p,h.rank]),[[14000,1],[6000,2],[10000,2],[2000,4]]);
+  assert.deepEqual(find({order:"target",target:700}).map(h=>h.mt.worst),[200,100,100,300]);
+  assert.equal(find({order:"target",target:600})[1].p,6000);
+});
+
+test("MT shared controls require opt-in and isolation uses the complete centred insert",()=>{
+  const tracks=fixtureTracks();
+  for(const i of [23,24])tracks[i].coords.I=[2000];
+  tracks[31].coords.I=[1322,1323,2676,2677];
+  const {catalog,mtScan}=dyadModel({tracks,lengths:{I:4000}});
+  const group=catalog.filter(t=>[4,23,24].includes(t.i));
+  const find=(opts={},shared=true)=>mtScan(group,"all",0,shared,{...mtRange,...opts}).hits;
+  assert.equal(find({},false).length,0);
+  const [h]=find({fit:true});
+  assert.equal(h.n,2);assert.equal(h.mt.controls,1);
+  assert.deepEqual(h.mt.pairs[0].choices.map(v=>v.delta),[-677,676]);
+  assert.equal(find({isolated:true}).length,0);
+  tracks[31].coords.I=[2676];
+  assert.equal(find({isolated:true}).length,1);
+  tracks[24].coords.I.push(2749);
+  assert.equal(find({isolated:true}).length,0);
+  tracks[24].coords.I[1]=2750;
+  assert.equal(find({isolated:true}).length,1);
+  for(const i of [23,24])tracks[i].coords.I=[700];
+  tracks[31].coords.I=[1250];
+  assert.equal(find({fit:true}).length,0);
+});

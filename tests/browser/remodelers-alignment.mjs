@@ -1,6 +1,7 @@
 // Exercise the actual explorer and change handlers with synthetic dyad calls.
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
+import {readFile} from "node:fs/promises";
 import {gzipSync} from "node:zlib";
 import {REMODELERS_HTML} from "../../worker/remodelers-page.mjs";
 
@@ -15,6 +16,7 @@ for(const set of ["hs","sc"]){
 }
 const tracks=names.map((path,i)=>({path:path+".bed",coords:{I:[1000+25*i]}}));
 for(let i=0;i<6;i++)tracks[i].coords.I=[1000+i,3000+(i<3?0:10*i)];
+for(const i of [6,7,8])tracks[i].coords.I.push(3020,3500,4000);
 const data={v:1,lengths:{I:5000},genes:{I:[]},tracks,loci:[{id:"A",c:"I",p:1001,name:"Intergenic",span:3,page:1}]};
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||"/usr/bin/chromium",headless:true,args:["--no-sandbox"]});
 try{
@@ -52,5 +54,47 @@ try{
   await $("#span").selectOption("3");
   assert.equal(await $("#lanes .support").count(),4);
   assert.equal(await $("#locus").inputValue(),"A");
+  await $("#reset").click();
+  await $("#mtToggle").click();
+  assert.equal(await $("#matchSpan").inputValue(),"0");
+  assert.equal(await $("#zoom").inputValue(),"2501");
+  assert.deepEqual(await $("#lanes .orange").allTextContents(),["4,000","4,000","4,000"]);
+  assert.match(await $("#mtReview").innerText(),/3 rows with a closer mock/);
+  await $("#mtCall").selectOption("1");
+  assert.deepEqual(await $("#lanes .orange").allTextContents(),["3,500","4,000","4,000"]);
+  const download=async selector=>{
+    const pending=page.waitForEvent("download");
+    await $(selector).click();
+    return readFile(await (await pending).path(),"utf8");
+  };
+  const selected=await download("#save");
+  assert.match(selected,/"3000","3500","500","500"/);
+  assert.match(selected,/"4000","3020","",""/);
+  const ranked=await download("#mtExport");
+  assert.equal(ranked.split("\r\n").length,7);
+  assert.match(ranked,/"4000","1000","1000","true","3020"/);
+  assert.match(ranked,/"3500","500","500","false","3020"/);
+  await $("#mtNearest").check();
+  assert.equal(await $("#lanes .lane").count(),0);
+  assert.ok(await $("#mtExport").isDisabled());
+  await $("#mtNearest").uncheck();
+  await $("#mtOrder").selectOption("target");
+  await $("#mtTarget").fill("505");
+  assert.deepEqual(await $("#lanes .orange").allTextContents(),["3,500","3,500","3,500"]);
+  await $("#mtMin").fill("1001");
+  assert.match(await $("#mtSummary").innerText(),/Minimum/);
+  assert.equal(await $("#lanes .lane").count(),0);
+  await $("#mtDefault").click();
+  await $("#mtFit").check();
+  assert.equal(await $("#lanes .orange").first().innerText(),"3,500");
+  await $("#mtIsolate").check();
+  assert.equal(await $("#lanes .lane").count(),0);
+  await $("#mtToggle").click();
+  assert.equal(await $("#matchSpan").inputValue(),"5");
+  assert.ok(await $("#rankBy").isVisible());
+  await page.goto("http://localhost/remodelers#mt");
+  await $("#mtOptions").waitFor();
+  await $("#reset").click();
+  assert.ok(await $("#mtOptions").isHidden());
   assert.deepEqual(errors,[]);
 }finally{await browser.close();}
