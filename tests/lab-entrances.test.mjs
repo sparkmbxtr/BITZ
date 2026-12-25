@@ -46,6 +46,8 @@ test('The viewer header and byline change without affecting the logo clock or do
   const result=renderLabPage(head+html+footer);
   assert.ok(result.startsWith('<title>Transformation Lab</title>'));
   assert.ok(result.includes('<time>1223261444</time><h1>Bioengineering Transformation Lab</h1>'));
-  assert.ok(result.endsWith(footer.replace('1223261444','1225261555').replace(' · Made for A, B, C','')));
+  assert.ok(result.includes('// RESTRICTED <span class="byline"><strong>1225261555</strong> <b>CSR#BAYERN</b>'));
+  assert.ok(!result.includes('Made for'));
+  assert.ok(result.endsWith('<span class="partners">for <span>Gemeinde Oberschneiding <span class="agenda">Hightech Agenda Bayern //</span></span></span></div></footer>'));
   assert.equal(renderLabPage(result),result);
 });

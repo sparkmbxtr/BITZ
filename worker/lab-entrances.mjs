@@ -41,7 +41,12 @@ export function labelEntrances(html) {
 }
 
 // Keep the screen title clear of the map controls and the SPARK clock.
-const headingStyles = `@media screen and (max-width:1250px){
+const viewerStyles = `@media screen {
+  #credit .partners{display:inline-block;vertical-align:middle;white-space:nowrap}
+  #credit .partners>span{display:inline-block;vertical-align:top}
+  #credit .agenda{display:block}
+}
+@media screen and (max-width:1250px){
   header h1{max-width:13em;font-size:19px}
 }
 @media screen and (max-width:850px){
@@ -66,10 +71,11 @@ export function renderLabPage(html) {
   const heading='<h1>Transformation Lab</h1>';
   let page=labelEntrances(html)
     .replace(byline+'1223261444</strong>',byline+'1225261555</strong>')
-    .replace(/(for Gemeinde Oberschneiding) · Made for [^<\/]+(?= \/\/<\/div><\/footer>)/,'$1');
+    .replace(/for Gemeinde Oberschneiding(?: · Made for [^<\/]+)? \/\/(?=<\/div><\/footer>)/,
+      '<span class="partners">for <span>Gemeinde Oberschneiding <span class="agenda">Hightech Agenda Bayern //</span></span></span>');
   if (page.includes(heading)) {
     page=page.replace(heading,'<h1>Bioengineering Transformation Lab</h1>')
-      .replace('</style>',headingStyles+'</style>');
+      .replace('</style>',viewerStyles+'</style>');
   }
   return page;
 }
