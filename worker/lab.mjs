@@ -1,7 +1,7 @@
 import { publishLab } from "./lab-release.mjs";
 // Only the SPARK host serves these routes. The model never enters the public assets directory.
 import {ADDITIONAL_ENROLLMENT,verifyExtraMonitorPassword} from "./monitor-extra-password.mjs";
-import {ownerProof,labTag,managedLab,labKeyId,labCandidate} from "./lab-policy.mjs";
+import {LAB_GUEST_LIMIT,ownerProof,labTag,managedLab,labKeyId,labCandidate} from "./lab-policy.mjs";
 import {labOwnerIdentity,matchesLabOwner,verifyMonitorPassword,LAB_RELEASE,readLabStatus,accessLabel,monitorIdentity,loginPage,labSession,monitorSession} from "./nucleosome-auth.mjs";
 import {trackLogin,deviceLabel} from "./monitor-logins.mjs";
 import {withLoginControls} from "./monitor-login-panel.mjs";
@@ -75,28 +75,28 @@ function guestSetup(state,managed){
  const numbers=state.guestNumbers??[];
  const owner=state.separate?"Lab":"SPARK";
  if(state.mode==="stopped"||(adding&&!numbers.length))return "Guest access is off.";
- const list=adding?`<h2>Guest passwords</h2>
- <p>Logins shows the password number for each new lab sign-in. Removing a password also signs out everyone who used it.</p>
- ${numbers.map(n=>`<details><summary>Password ${n} · Remove</summary>
+ const editor=slot=>`<details ${state.available?"":"open"}><summary>${adding?"Slot "+slot+" · Empty · Add guest phrase":(state.available?"Replace":"Set")+" lab guest phrase"}</summary>
+ <form action="/lab/${adding?"add":"save"}" method="post" autocomplete="off">
+ ${adding?`<input type="hidden" name="existing" value="${numbers.join(",")}"><input type="hidden" name="slot" value="${slot}">`:""}
+ <input type="hidden" name="epoch" value="${state.epoch}">
+ <label>${owner} owner access phrase<input type="password" name="password" autocomplete="off" required maxlength="256"></label>
+ <label>New lab guest phrase<input type="password" name="guest" autocomplete="new-password" autocapitalize="off" required maxlength="256"></label>
+ <label>Repeat guest phrase<input type="password" name="repeat" autocomplete="new-password" autocapitalize="off" required maxlength="256"></label>
+ <button>${adding?"Add guest password":"Save phrase and keep access off"}</button></form></details>`;
+ if(!adding)return `<p>${state.available?"Guest phrase saved. Guest access is still off.":"Guest access is off. Save a new phrase before enabling it."}</p>`+editor(1);
+ const occupied=(slot,n)=>`<details><summary>Slot ${slot} · Password ${n} · Remove</summary>
  <form action="/lab/remove" method="post" autocomplete="off">
  <input type="hidden" name="epoch" value="${state.epoch}">
  <input type="hidden" name="number" value="${n}">
- <p>${numbers.length===1?"This is the last guest password. Only the owner will have access.":"The other password and its sessions will stay active."} Removed passwords cannot be reused.</p>
+ <p>${numbers.length===1?"This is the last guest password. Only the owner will have access.":"Other guest passwords and their sessions will stay active."} Removed passwords cannot be reused.</p>
  <label>${owner} owner access phrase<input name="password" type="password" autocomplete="off" required maxlength="256"></label>
- <button style="background:#ad3434">Remove Password ${n}</button></form></details>`).join("")}`:"";
- if(numbers.length>=2)return list;
- return list+`<p>${adding?"A second password will work immediately and only for the lab.":state.available?"Guest phrase saved. Guest access is still off.":"Guest access is off. Save a new phrase before enabling it."}</p>
- <details ${state.available?"":"open"}><summary>${adding?"Add a second guest password":(state.available?"Replace":"Set")+" lab guest phrase"}</summary>
- <form action="/lab/${adding?"add":"save"}" method="post" autocomplete="off">
- ${adding?'<input type="hidden" name="existing" value="'+numbers[0]+'">':""}
- <input type="hidden" name="epoch" value="${state.epoch}">
- <label for="ownerConfirm">${state.separate?"Lab":"SPARK"} owner access phrase</label>
- <input id="ownerConfirm" type="password" name="password" autocomplete="off" required maxlength="256">
- <label for="newLab">New lab guest phrase</label>
- <input id="newLab" type="password" name="guest" autocomplete="new-password" autocapitalize="off" required maxlength="256">
- <label for="repeatLab">Repeat guest phrase</label>
- <input id="repeatLab" type="password" name="repeat" autocomplete="new-password" autocapitalize="off" required maxlength="256">
- <button>${adding?"Add guest password":"Save phrase and keep access off"}</button></form></details>`;
+ <button style="background:#ad3434">Remove Password ${n}</button></form></details>`;
+ return `<h2>Guest passwords</h2><p>${numbers.length} of ${LAB_GUEST_LIMIT} slots in use. Empty slots grant no access.</p>
+ ${Array.from({length:LAB_GUEST_LIMIT},(_,i)=>{
+  const slot=i+1,n=numbers[state.guestSlots.indexOf(slot)];
+  return n?occupied(slot,n):editor(slot);
+ }).join("")}
+ <p>Logins shows the password number. Removing a password signs out everyone who used it.</p>`;
 }
 function migrateOwner(state){
  if(state.separate||state.mode!=="owner")return "";
@@ -116,7 +116,7 @@ async function savePhrase(request,env,state,self,migrate=false,action="save"){
  const add=action==="add",remove=action==="remove";
  if(!self.owner||(migrate?state.separate:!managedLab(env))||state.mode!==((add||remove)?"open":"owner"))return response("Forbidden",403);
  const form=await readStopForm(request);
- const fields=remove?["password","epoch","number"]:["password","guest","repeat","epoch",...(add?["existing"]:[])];
+ const fields=remove?["password","epoch","number"]:["password","guest","repeat","epoch",...(add?["existing","slot"]:[])];
  if(!form||fields.some(k=>form.getAll(k).length!==1))return response("Invalid form",400);
  if(form.get("epoch")!==String(state.epoch))return response("Refresh the owner page.",409);
  const digest="owner-shutdown:"+self.digest;
@@ -143,7 +143,7 @@ async function savePhrase(request,env,state,self,migrate=false,action="save"){
   await trackLogin(env,{op:"logout",digest:self.digest});
   return response(null,303,{"Location":"/lab/owner","Set-Cookie":monitorSession.expiredCookie()});
  }
- const saved=await trackLogin(env,{op:"lab-save",additional:add,existing:Number(form.get("existing")),digest:self.digest,epoch:state.epoch,...await labCandidate(env,next)});
+ const saved=await trackLogin(env,{op:"lab-save",additional:add,existing:form.get("existing"),slot:Number(form.get("slot")),digest:self.digest,epoch:state.epoch,...await labCandidate(env,next)});
  return saved?redirect("/lab/owner"):response("Phrase unchanged. Refresh the owner page and choose an unused phrase.",409);
 }
 function controls(state){
