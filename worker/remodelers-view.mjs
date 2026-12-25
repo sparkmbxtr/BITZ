@@ -20,7 +20,7 @@ export async function startExplorer(makeModel,readDNA) {
     display(data);
   }
   function display(data) {
-    const {catalog,lower,nearest,pair,bounds,scan,mtScan,rankHits,leaders,reverseScan,checkOrder,atlasOrder,annotation}=makeModel(data);
+    const {catalog,lower,nearest,pair,bounds,scan,windowPairs,mtScan,rankHits,leaders,reverseScan,checkOrder,atlasOrder,annotation}=makeModel(data);
     const {genes,tracks,lengths,loci}=data;
     const sheets=loci.filter(l=>l.page).sort((a,b)=>a.page-b.page);
     const atlas=[...sheets,...loci.filter(l=>!l.page)];
@@ -53,7 +53,7 @@ export async function startExplorer(makeModel,readDNA) {
         $("error").hidden=false;return;
       }
       $("error").hidden=true;emptyAlignment=false;c=k;p=q;
-      if(reset)$("zoom").value="2000";
+      if(reset&&!inMt())$("zoom").value="2000";
       render();
     }
     function jump(id){const l=loci.find(x=>x.id===id);if(l)go(l.c,l.p,true);}
@@ -114,9 +114,95 @@ export async function startExplorer(makeModel,readDNA) {
       if(mtInvalid)return "Check MT range";
       return mt.order==="target"?"Target "+fmt(mt.target)+" bp":"Farthest in range";
     }
-    function mtZoom(){
-      return mt.max<=1167?"2501":mt.max<4900?"10000":"50000";
+    // The local view filters visible centres without moving the chosen base.
+    let localPairs=false,gapWidth=0,gapKey="",gapOffset=0,gapSelected="",gapResults;
+    const gapSize=32;
+    const inMt=()=>localPairs||!!mt;
+    const picked=t=>localPairs?t.pairKey===gapSelected:t.i===selected;
+    function setGap(a,b){
+      $("windowMin").value=String(a);$("windowMax").value=String(b);
     }
+    function gapSettings(){
+      if(gapWidth!==view.w){
+        const low=$("windowMin").valueAsNumber,high=$("windowMax").valueAsNumber;
+        const a=Number.isInteger(low)&&low>=0&&low<view.w?low:0;
+        const b=!gapWidth||high===gapWidth||!Number.isInteger(high)?view.w:Math.min(high,view.w);
+        setGap(a,b);gapWidth=view.w;
+        for(const id of ["windowMin","windowMax","gapLow","gapHigh"])$(id).max=String(view.w);
+        $("gapEnd").textContent=fmt(view.w)+" bp";
+        $("gapBand").disabled=view.w<1000;
+      }
+      const min=$("windowMin").valueAsNumber,max=$("windowMax").valueAsNumber;
+      const lo=f(0,view.w,min||0),hi=f(lo,view.w,Number.isFinite(max)?max:view.w);
+      $("gapLow").value=String(lo);$("gapHigh").value=String(hi);
+      $("gapLow").setAttribute("aria-valuetext",fmt(lo)+" bp");
+      $("gapHigh").setAttribute("aria-valuetext",fmt(hi)+" bp");
+      $("gapTrack").style.setProperty("--lo",100*lo/view.w+"%");
+      $("gapTrack").style.setProperty("--hi",100*hi/view.w+"%");
+      $("gapLow").style.zIndex=hi===view.w&&lo===hi?"1":"";
+      return {min,max,side:$("gapSide").value,nearestOnly:$("gapNearest").checked,shared:$("evidence").value==="shared"};
+    }
+    function gapRows(rows){
+      const params=gapSettings(),aligned=$("gapAligned").checked;
+      const key=JSON.stringify([rankCache,c,view.start,view.end,params,aligned]);
+      if(key!==gapKey){
+        gapResults=windowPairs(rows,c,view,params,aligned?here:null);
+        gapOffset=0;gapKey=key;
+      }
+      const {total,dyads,valid,scope}=gapResults;
+      const page=gapResults.page(gapOffset,gapSize);
+      if(!page.some(picked))gapSelected=page[0]?.pairKey??"";
+      selected=page.find(picked)?.i??null;
+      $("gapPages").hidden=total<=gapSize;
+      $("gapJump").max=String(Math.max(1,Math.ceil(total/gapSize)));
+      $("gapJump").value=String(1+gapOffset/gapSize);
+      $("gapPage").textContent=fmt(gapOffset+1)+"–"+fmt(gapOffset+page.length)+" of "+fmt(total);
+      $("gapPrev").disabled=!gapOffset;$("gapNext").disabled=gapOffset+page.length>=total;
+      $("gapCount").classList.toggle("mtWarn",!total);
+      $("gapCount").textContent=!valid?"Choose whole bp from 0 to "+fmt(view.w)+", minimum ≤ maximum.":
+        !scope.length?"No eligible tracks. Choose a paired condition or enable shared mocks.":
+        !total?"No pairs in this distance range.":
+        fmt(total)+(total===1?" pair":" pairs")+" · "+fmt(dyads)+(dyads===1?" dyad call":" dyad calls")+" · "+
+        (params.min===params.max?"exactly "+fmt(params.min):fmt(params.min)+"–"+fmt(params.max))+" bp";
+      $("gapInfo").textContent=
+        (aligned?"At least two aligned conditions · span ≤"+$("matchSpan").value+" bp":"All visible dyads")+
+        " · "+scope.length+"/"+rows.length+" tracks eligible"+(scope.some(t=>t.pairing==="shared")?" · Shared controls are provisional":"")+
+        " · Positions only. Read counts pending.";
+      $("mtExport").disabled=!total;$("mtPlot").disabled=false;
+      $("mtExport").textContent=total>gapSize?"Page CSV":"Window CSV";
+      return page;
+    }
+    function redrawPairs(){
+      const available=catalog.filter(inGroup);
+      renderRows(available,available.filter(t=>chosen.has(t.i)),true);
+    }
+    $("gapJump").onchange=()=>{
+      const page=f(1,Math.ceil(gapResults.total/gapSize),Math.round(+$("gapJump").value));
+      gapOffset=(page-1)*gapSize;redrawPairs();
+    };
+    $("gapPrev").onclick=()=>{gapOffset-=gapSize;redrawPairs();};
+    $("gapNext").onclick=()=>{gapOffset+=gapSize;redrawPairs();};
+    $("gapAll").onclick=()=>{setGap(0,view.w);redrawPairs();};
+    $("gapBand").onclick=()=>{setGap(500,1000);redrawPairs();};
+    $("mtWindow").oninput=e=>{
+      if(e.target.id==="gapJump")return;
+      if(e.target.id==="gapLow"||e.target.id==="gapHigh"){
+        const a=+$("gapLow").value,b=+$("gapHigh").value;
+        if(e.target.id==="gapJump")return;
+      if(e.target.id==="gapLow")setGap(Math.min(a,b),b);
+        else setGap(a,Math.max(a,b));
+      }
+      redrawPairs();
+    };
+    // Track clicks move the closer handle. With coincident handles the click
+    // direction decides which endpoint to move, leaving exact gaps reversible.
+    $("gapTrack").onpointerdown=e=>{
+      if(e.target.tagName==="INPUT")return;
+      const box=$("gapTrack").getBoundingClientRect();
+      const value=f(0,view.w,Math.round((e.clientX-box.left-9)*view.w/(box.width-18)));
+      const a=+$("gapLow").value,b=+$("gapHigh").value;
+      setGap(value<(a+b)/2?value:a,value<(a+b)/2?b:value);redrawPairs();
+    };
     function mtParams(){
       const isolated=$("mtIsolate").checked;
       const fit=$("mtFit");
@@ -130,37 +216,47 @@ export async function startExplorer(makeModel,readDNA) {
         fit:isolated||$("mtFit").checked,isolated};
     }
     function mtUpdate(){
-      mt=mtParams();
-      $("zoom").value=mtZoom();
+      if(mt)mt=mtParams();
       refresh();
     }
-    function mtMode(on){
-      if(on===!!mt)return;
+    function mtMode(on,rank=false){
+      if(on===inMt()&&rank===!!mt)return;
       if(on){
-        leaveCt();
-        mtSaved={};
-        for(const id of ["rankBy","matchSpan","filter","zoom","matchMode"])mtSaved[id]=$(id).value;
-        $("filter").value="";$("rankBy").value="far";$("matchSpan").value="0";
-        $("matchMode").value="overlap";$("audit").open=false;
-        mt=mtParams();$("zoom").value=mtZoom();
+        if(!inMt()){
+          leaveCt();mtSaved={};
+          for(const id of ["rankBy","matchSpan","filter","matchMode"])mtSaved[id]=$(id).value;
+          $("filter").value="";$("matchSpan").value="0";$("matchMode").value="overlap";
+          $("audit").open=false;
+        }
+        localPairs=!rank;mt=rank?mtParams():null;
+        $("rankBy").value=rank?"far":"span";
+        if(localPairs)emptyAlignment=false;
       }else{
-        mt=null;
+        mt=null;localPairs=false;
         for(const [id,value] of Object.entries(mtSaved))$(id).value=value;
-        mtSaved=null;
+        mtSaved=null;gapKey="";gapResults=null;
       }
       $("mtToggle").setAttribute("aria-expanded",String(on));
       $("mtToggle").textContent=on?"Exit MT pairs":"MT pairs";
-      $("mtOptions").hidden=!on;
-      $("mtIntro").textContent=on?"Magnetic tweezers · exact by default · change Max span to allow nearby dyads":"Find coincident dyads with distant mocks · 500–1,000 bp";
+      $("mtOptions").hidden=!on;$("mtSearch").hidden=!rank;$("mtWindow").hidden=!localPairs;
+      $("mtLocal").setAttribute("aria-pressed",String(localPairs));
+      $("mtGlobal").setAttribute("aria-pressed",String(rank));
+      $("mtIntro").textContent=rank?"Genome-wide search · each dyad needs an assigned mock in range":
+        localPairs?"One row per visible dyad–mock pair · adjust the slider above the alignment":"Display dyad–mock combinations in the current window";
       $("rankBy").parentElement.hidden=$("filter").parentElement.hidden=on;
       $("audit").hidden=$("screen").hidden=on;
-      $("mapCsv").textContent=on?"MT pairs CSV":"Export matches";
+      $("mapCsv").textContent=rank?"MT pairs CSV":"Export matches";
+      $("mtExport").textContent="MT pairs CSV";
+      $("mtPlot").textContent=localPairs?"Distance slider ↓":"Show alignment ↓";
     }
     function openMt(){
-      mtMode(true);refresh();
+      mtMode(true);render();
+      $(window.innerWidth<740?"mtWindow":"mtBar").scrollIntoView({block:"start"});
     }
-    $("mtToggle").onclick=()=>{mtMode(!mt);refresh();};
-    $("mtOptions").oninput=mtUpdate;
+    $("mtToggle").onclick=()=>{if(inMt()){mtMode(false);if(emptyAlignment)refresh();else render();}else openMt();};
+    $("mtLocal").onclick=openMt;
+    $("mtGlobal").onclick=()=>{mtMode(true,true);refresh();};
+    $("mtSearch").oninput=mtUpdate;
     function mtDefaults(){
       for(const id of ["mtMin","mtMax","mtTarget"])$(id).value=$(id).defaultValue;
       $("mtFit").disabled=false;
@@ -247,8 +343,8 @@ export async function startExplorer(makeModel,readDNA) {
       }
       save("SPARK_MT_pairs.csv","\uFEFF"+out.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(",")).join("\r\n"),"text/csv");
     }
-    $("mtExport").onclick=mtCsv;
-    $("mtPlot").onclick=()=>$("alignState").scrollIntoView({block:"start"});
+    $("mtExport").onclick=()=>localPairs?csv():mtCsv();
+    $("mtPlot").onclick=()=>$(localPairs?"mtWindow":"alignState").scrollIntoView({block:"start"});
     function rankingRules(){
       const crit=$("rankBy").value;
       const ordering=crit==="span"?"Tighter spans rank first at equal coverage.":
@@ -317,8 +413,7 @@ export async function startExplorer(makeModel,readDNA) {
       chosenHit=h;
       const member=eligible.find(t=>contains(h,t));
       if(member)selected=member.i;
-      if(mt)$("zoom").value=mtZoom();
-      else if(+$("zoom").value>2000||+$("zoom").value===0)$("zoom").value="301";
+      if(!inMt()&&(+$("zoom").value>2000||+$("zoom").value===0))$("zoom").value="301";
       go(h.c,h.p);
     }
     function rankPage(dir=0){
@@ -347,7 +442,7 @@ export async function startExplorer(makeModel,readDNA) {
       $("evidence").disabled=ct||filter==="matched"||filter==="unpaired";
       $("evidence").value=shared?"shared":"labels";
       const gapFilter=filter==="near"||filter==="far";
-      const scanKey=[rows.map(t=>t.i).join(","),filter,span,mode,shared,ct?$("keep").value:"",JSON.stringify(mt)].join("|");
+      const scanKey=[localPairs,rows.map(t=>t.i).join(","),filter,span,mode,shared,ct?$("keep").value:"",JSON.stringify(mt)].join("|");
       const key=scanKey+"|"+rank+"|"+distinct();
       if(rankCache!==key){
         if(mapCache!==scanKey){
@@ -365,7 +460,7 @@ export async function startExplorer(makeModel,readDNA) {
       // Resolve the new ranking before reading any locus, lane, mock or sequence.
       if(follow){
         const target=($("hitScope").value==="all"?mapped:byChrom[c])[0];
-        emptyAlignment=!target;
+        emptyAlignment=!target&&!localPairs;
         chosenHit=target??null;
         matchPage=0;menuKey="";
         $("error").hidden=true;
@@ -409,7 +504,7 @@ export async function startExplorer(makeModel,readDNA) {
       $("genomeBest").textContent=!mapped.length?"":firstCount===1?"Go to genome #1 · "+hitLabel(mapped[0]):
         firstCount===2?"Two tied at #1 · "+mapped.slice(0,2).map(hitLabel).join(" / "):fmt(firstCount)+" tied at #1 · View ranked list";
       showLeaders();
-      if(!mt&&$("audit").open)showAudit(rows,{filter,mode,span,shared,keep:$("keep").value},scanKey+"|"+distinct());
+      if(!inMt()&&$("audit").open)showAudit(rows,{filter,mode,span,shared,keep:$("keep").value},scanKey+"|"+distinct());
       $("evidenceNote").textContent=ct?"Ct screen · "+$("screenSet").selectedOptions[0].textContent+" · "+$("keep").selectedOptions[0].textContent:
         (rank!=="span"||gapFilter?source+" ":"")+brief+" · "+$("matchMode").selectedOptions[0].textContent;
       if(paintedChrom!==c){matchPage=0;paintedChrom=c;}
@@ -421,7 +516,7 @@ export async function startExplorer(makeModel,readDNA) {
       if($("soloBox").hidden)return;
       const limit=+$("matchSpan").value,key=rankCache;
       if(key===soloKey)return;
-      const selection=catalog.filter(t=>inGroup(t)&&chosen.has(t.i));
+      const selection=catalog.filter(t=>inGroup(t)&&chosen.has(t.i)&&(!localPairs||useMock(t)));
       soloKey=key;soloData=leaders(limit,distinct(),hist,{selection,filter:$("filter").value,mode:$("matchMode").value,
         rank:$("rankBy").value,shared:$("evidence").value==="shared",ctSubset,mt});
       $("soloRule").textContent="Selected conditions only · "+(mt?mtLabel():$("rankBy").selectedOptions[0].textContent)+" · "+$("matchMode").selectedOptions[0].textContent+
@@ -591,7 +686,7 @@ export async function startExplorer(makeModel,readDNA) {
         return '<tr'+(i===t.mock?' class="assigned"':'')+'><td title="'+esc(tracks[i].path)+'">'+esc(headerName(i))+'</td><td>'+note+'</td><td>'+fmt(m)+'</td><td>'+sign(delta)+'</td></tr>';
       }).join("");
       box.innerHTML='<p><b>'+esc(name(t))+' · '+label(c,t.d)+'</b> · '+esc(reason)+'</p>'+
-        '<p>'+(mt?"This table always compares nearest calls. The MT selection may be farther away. ":"")+'Each distance below uses this row’s remodeler dyad. Only the assigned mock can contribute to ranking. Shared controls enter gap filters and ranking only when enabled. Other rows are sensitivity checks. A small gap cannot establish which sample was used.</p>'+
+        '<p>'+(inMt()?"This table always compares nearest calls. The MT selection may be farther away. ":"")+'Each distance below uses this row’s remodeler dyad. Only the assigned mock can contribute to ranking. Shared controls enter gap filters and ranking only when enabled. Other rows are sensitivity checks. A small gap cannot establish which sample was used.</p>'+
         '<div class="tableWrap"><table class="auditTable"><thead><tr><th>Mock file stem</th><th>Relationship</th><th>Nearest dyad</th><th>Δ bp</th></tr></thead><tbody>'+values+'</tbody></table></div>'+
         '<p>Archive inventory · 4 condition-specific filename matches, 10 human and 11 yeast rows sharing two provisional controls, 3 unpaired rows. BED and RDS store positions without a sample-to-control key.</p>';
     }
@@ -669,8 +764,8 @@ export async function startExplorer(makeModel,readDNA) {
       const role=t.i<4?"4h":t.pairing;
       const tip=esc(name(t)+" · "+control(t)+" · "+tracks[t.i].path+(t.mock===null?"":" / "+tracks[t.mock].path));
       const tag='<em>'+(t.set==="Ct"?"dm":t.set)+'</em>';
-      return '<div class="line lane '+role+(contains(currentHit,t)?' support tier'+currentHit.tier:currentHit?' contextRow':'')+(selected===t.i?' picked':'')+'" data-i="'+t.i+'">'+
-        '<button class="track" aria-pressed="'+(selected===t.i)+'" title="'+tip+'"><b>'+t.name+'</b>'+tag+' <small>'+esc(t.condition)+'</small></button>'+
+      return '<div class="line lane '+role+(localPairs?' windowPair':contains(currentHit,t)?' support tier'+currentHit.tier:currentHit?' contextRow':'')+(picked(t)?' picked':'')+'" data-i="'+t.i+'" data-pair="'+(t.pairKey||"")+'">'+
+        '<button class="track" aria-pressed="'+picked(t)+'" title="'+tip+'"><b>'+t.name+'</b>'+tag+' <small>'+esc(t.condition)+'</small></button>'+
         '<div class="graph" title="Click a position to centre the view">'+graph(t)+'</div><span class="teal">'+spot(t.d)+'</span><span class="orange">'+spot(t.m)+'</span>'+
         '<span class="delta '+(t.delta!==null&&Math.abs(t.delta)<=5?'close':'')+'" title="'+control(t)+'">'+sign(t.delta)+'</span></div>';
     }
@@ -719,7 +814,8 @@ export async function startExplorer(makeModel,readDNA) {
     }
     function render(follow=false) {
       const available=catalog.filter(inGroup), rows=available.filter(t=>chosen.has(t.i));
-      updateMap(rows,follow===true);
+      updateMap(localPairs?rows.filter(useMock):rows,follow===true);
+      if(localPairs)emptyAlignment=false;
       view=bounds(c,p,+$("zoom").value);
       width=Math.max(50,$("axis").clientWidth);
       $("chrom").value=c;
@@ -740,11 +836,15 @@ export async function startExplorer(makeModel,readDNA) {
         b.disabled=!["all","none"].includes(b.dataset.check)&&!available.some(t=>matchesPreset(t,b.dataset.check));
       }
       $("choose").textContent="Conditions ("+rows.length+"/"+available.length+") "+($("pairs").hidden?"▾":"▴");
-      const visible=emptyAlignment?[]:rows.map(mtPair).filter(compare);
+      renderRows(available,rows,false);
+    }
+    function renderRows(available,rows,pairsOnly){
+      const visible=emptyAlignment||localPairs?[]:rows.map(mtPair).filter(compare);
       const contributors=currentHit?visible.filter(t=>contains(currentHit,t)):[];
       const extra=currentHit?visible.filter(t=>!contains(currentHit,t)):[];
       shown=!currentHit?visible:$("extraRows").checked?contributors.concat(extra):contributors;
-      $("extraLabel").hidden=!extra.length;
+      if(localPairs)shown=gapRows(rows);
+      $("extraLabel").hidden=localPairs||!extra.length;
       $("extraCount").textContent="("+extra.length+")";
       const state=$("alignState"),limit=Number($("matchSpan").value);
       state.parentElement.dataset.state=emptyAlignment?"empty":currentHit?"match":"inspect";
@@ -752,38 +852,45 @@ export async function startExplorer(makeModel,readDNA) {
         (currentHit.n===1?"Single call":limit===0?"Exact alignment · 0 bp":currentHit.span+" bp span · limit "+limit+" bp")+
         " · "+currentHit.n+"/"+eligible.length+" conditions · "+label(c,p)+" · #"+fmt(currentHit.rank)+
         (currentHit.rank===1&&firstCount>1?" (tied)":"");
+      if(localPairs){
+        state.textContent="MT pairs · "+label(c,view.start)+"–"+fmt(view.end)+" · "+fmt(view.w)+" bp";
+        state.parentElement.dataset.state=shown.length?"match":"empty";
+      }
       $("someCalls").disabled=!shown.length;
       if(!shown.some(r=>r.i===selected))selected=shown[0]?.i??null;
       mtReview();
       const paired=shown.filter(t=>t.delta!==null);
       const near=paired.filter(t=>Math.abs(t.delta)<=5).length;
       updateLegend(rows.length,available.length,paired.length,near);
-      $("counts").title=["matched","shared","unpaired"].map((kind,i)=>["4 h labels","Shared · provisional","Unpaired"][i]+" · "+shown.filter(t=>t.pairing===kind).length).join(" / ");
+      $("counts").title=localPairs?"Combinations across eligible tracks in this window":["matched","shared","unpaired"].map((kind,i)=>["4 h labels","Shared · provisional","Unpaired"][i]+" · "+shown.filter(t=>t.pairing===kind).length).join(" / ");
       $("counts").textContent=shown.length+" rows  ·  "+(paired.length ?
         "mock gap ≤5 bp · "+gapCounts() :
         c==="Mito"?"No chrM mock calls":"No paired gaps");
       if(currentHit?.mt)$("counts").textContent=contributors.length+(contributors.length===1?" contributing row":" contributing rows")+
         (mtChoices.size?" · inspecting alternatives":" · ranked gaps "+shortGap(currentHit)+" bp");
+      if(localPairs)$("counts").textContent=fmt(gapResults.total)+" visible combinations";
       $("save").disabled=!shown.length;$("print").disabled=false;
-      overview();
-      if(emptyAlignment){
-        $("axis").replaceChildren();$("axis").title="";
-        $("keyGenes").textContent=$("keyBand").textContent="No qualifying window.";
-      }else ruler();
+      if(!pairsOnly){
+        overview();
+        if(emptyAlignment){
+          $("axis").replaceChildren();$("axis").title="";
+          $("keyGenes").textContent=$("keyBand").textContent="No qualifying window.";
+        }else ruler();
+      }
       let prior="";
       $("lanes").innerHTML=shown.map(t=>{
-        const context=currentHit&&!contains(currentHit,t);
+        const context=!localPairs&&currentHit&&!contains(currentHit,t);
         const group=context?"Other selected conditions · outside this alignment":t.set==="Ct"?(t.mock===null?"CtINO80ΔN · Drosophila histones · 8 h · unpaired":"CtINO80ΔN · Drosophila histones · 4 h · mock matched by filename") :
           t.set==="scz"?"RSC · scz · unpaired":"Low assembly degree · shared "+(hist||"sc or hs")+" mock · provisional";
         const s=(prior===group?"":'<div class="group'+(context?" contextTitle":"")+'">'+group+'</div>')+drawRow(t);prior=group;return s;
-      }).join("")||(emptyAlignment?"":'<p class="empty">No tracks match these settings. Choose another combination or reset the filters.</p>');
-      evidencePanel(shown.find(t=>t.i===selected));
-      info();insert();
+      }).join("")||(localPairs?'<p class="empty">'+esc($("gapCount").textContent)+'</p>':emptyAlignment?"":'<p class="empty">No tracks match these settings. Choose another combination or reset the filters.</p>');
+      evidencePanel(shown.find(picked));
+      info();if(!pairsOnly)insert();
     }
     const gc=s=>s?(100*(s.match(/[GC]/g)||[]).length/s.length).toFixed(1)+"%":"—";
     const wrap=s=>s.match(/.{1,60}/g)?.join("\n")||"";
     function info(){
-      const t=shown.find(t=>t.i===selected);
+      const t=shown.find(picked);
       if(!t){$("reading").innerHTML="";return;}
       const fragment=(d,idx,title)=>{
         if(idx===null)return '<div><b>Mock</b><p>No control assigned. See Mock evidence for alternative distances.</p></div>';
@@ -817,11 +924,15 @@ export async function startExplorer(makeModel,readDNA) {
     function csv(){
       const lines=[["chromosome","view_centre_1based","remodeler","label","condition","pairing","dyad_1based","mock_1based","mock_minus_remodeler_bp","absolute_gap_bp","core_147","mock_core_147","remodeler_file","mock_file","histones","dna_reference"]];
       for(const t of shown)lines.push([chr(c),p,t.name,t.set,t.condition,control(t),t.d,t.m,t.delta,t.delta===null?null:Math.abs(t.delta),core(c,t.d),core(c,t.m),tracks[t.i].path,tracks[t.mock]?.path,t.histoneName,"sacCer3"]);
+      if(localPairs){
+        lines[0].push("window_start1","window_end1","min_gap_bp","max_gap_bp","nearest_mock1","dyad_reads_pending","mock_reads_pending");
+        shown.forEach((t,i)=>lines[i+1].push(view.start,view.end,$("windowMin").value,$("windowMax").value,t.closest,"",""));
+      }
       if(mt){
         lines[0].push("ranked_mock1","nearest_mock1","dyad_reads_pending","mock_reads_pending");
         shown.forEach((t,i)=>lines[i+1].push(t.mtRow?.choices[0].m,t.mtRow?.closest,"",""));
       }
-      save("SPARK_pairs_"+base()+".csv","\uFEFF"+lines.map(r=>r.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(",")).join("\r\n"),"text/csv");
+      save("SPARK_pairs_"+base()+(localPairs?"_"+(gapOffset+1):"")+".csv","\uFEFF"+lines.map(r=>r.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(",")).join("\r\n"),"text/csv");
     }
     const screenRows=loci.filter(l=>l.span!==null).map(l=>{
       const six=catalog.slice(0,6).map(t=>pair(t,l.c,l.p));
@@ -961,7 +1072,8 @@ export async function startExplorer(makeModel,readDNA) {
       refresh();
     };
     $("reset").onclick=()=>{
-      mtMode(false);mtDefaults();
+      mtMode(false);mtDefaults();gapWidth=0;setGap(0,0);
+      $("gapAligned").checked=$("gapNearest").checked=false;$("gapSide").value="both";
       leaveCt();soloOpen(false);$("extraRows").checked=false;$("keep").value="";$("screenSet").value="4";$("distinct").value="yes";$("enzymeMode").value="many";$("evidence").value="labels";$("rankBy").value="span";$("matchSpan").value="5";
       $("matchMode").value="overlap";$("hitScope").value="all";revealRanks(false);
       hist="";$("filter").value="";enabled=null;chosen=new Set(catalog.map(t=>t.i));
@@ -969,14 +1081,14 @@ export async function startExplorer(makeModel,readDNA) {
     };
     $("lanes").onclick=e=>{
       const row=e.target.closest(".lane");if(!row)return;
-      selected=+row.dataset.i;
+      selected=+row.dataset.i;if(localPairs)gapSelected=row.dataset.pair;
       const el=e.target.closest(".graph");
       if(el){
-        const t=shown.find(r=>r.i===selected);
+        const t=shown.find(picked);
         const q=byClick(el,e,view.start,view.w);
         const d=nearest(t.active,q);
         const target=d!==null&&Math.abs(q-d)<=Math.min(view.w*6/width,100)?d:q;
-        if(view.w>=50000)$("zoom").value="2000";
+        if(!inMt()&&view.w>=50000)$("zoom").value="2000";
         go(c,target);
       }else{
         render();
@@ -985,7 +1097,7 @@ export async function startExplorer(makeModel,readDNA) {
       }
     };
     $("reading").onclick=e=>{
-      const t=shown.find(x=>x.i===selected);if(!t)return;
+      const t=shown.find(picked);if(!t)return;
       if(e.target.id==="focusdyad"){go(c,t.d);$("explorer").scrollIntoView({block:"start"});}
       if(e.target.id==="cores"){
         const s=[[t.i,t.d],[t.mock,t.m]].filter(([i,d])=>i!==null&&core(c,d)).map(([i,d])=>">"+tracks[i].path.split("/").pop().split("_nucleR")[0]+"_sacCer3_"+chr(c)+"_"+d+"\n"+wrap(core(c,d))+"\n").join("");
@@ -1078,7 +1190,7 @@ export async function startExplorer(makeModel,readDNA) {
     }
     window.addEventListener("hashchange",()=>{if(location.hash==="#audit")openAudit();else if(location.hash==="#mt")openMt();});
     const requested=loci.find(l=>"#locus="+encodeURIComponent(l.id)===location.hash);
-    if(location.hash==="#audit")openAudit();else if(location.hash==="#mt")openMt();else if(requested)jump(requested.id);else refresh();
+    if(location.hash==="#audit")openAudit();else if(location.hash==="#mt"){mtMode(true);refresh();}else if(requested)jump(requested.id);else refresh();
     loadRef();
   }
   try {await init();}catch(e) {

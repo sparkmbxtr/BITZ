@@ -293,6 +293,32 @@ footer{margin-top:8px}
 #mtBar .mtWarn,#mtSummary.mtWarn,.mtWarn{color:#953600}
 #mtBar button:hover{border-color:var(--green)}
 @media(max-width:620px){#mtReview{padding:8px 10px}.mtLine{gap:7px}#mtIntro{flex:1;min-width:150px}.mtLine label{flex-wrap:wrap}}
+#mtSearch{margin-top:7px}
+#mtWindow{padding:9px 20px 8px;font-size:12px;background:#f4faf9;border-bottom:1px solid #c1ded8;color:#214c50}
+#mtWindow strong,#gapCount{color:#075b54;font-weight:700}
+#mtWindow button,#mtWindow select,#mtWindow input[type=number]{font-size:12px;min-height:28px;padding:3px 7px}
+#mtWindow input[type=number]{width:89px}
+#mtWindow button{background:#fff;border-color:#a6c8c0}
+#mtWindow button:hover{background:#ddf0ec}
+#gapTrack{position:relative;flex:1 1 190px;height:40px;display:flex;justify-content:space-between;align-items:end;color:#46676a;font-size:11px;touch-action:pan-y}
+.gapRail{position:absolute;inset:10px 9px auto;height:5px;border-radius:4px;background:linear-gradient(to right,#cfdddf var(--lo),#08766b var(--lo),#08766b var(--hi),#cfdddf var(--hi))}
+#gapTrack input[type=range]{appearance:none;-webkit-appearance:none;position:absolute;left:0;top:0;width:100%;height:26px;min-height:0;margin:0;padding:0;border:0;background:transparent;pointer-events:none}
+#gapTrack input::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;pointer-events:auto;background:#fff;border:3px solid #08766b;border-radius:50%;box-shadow:0 1px 3px #26494e45;cursor:grab}
+#gapTrack input::-moz-range-thumb{box-sizing:border-box;width:18px;height:18px;pointer-events:auto;background:#fff;border:3px solid #08766b;border-radius:50%;cursor:grab}
+#gapTrack input:focus-visible{z-index:2}
+#gapPages{margin-left:auto;display:flex;gap:7px;align-items:center}
+#gapInfo{margin-top:5px;color:#49626b;font-size:11px}
+#gapCount.mtWarn{color:#953600}
+#mtBar .seg button{border-radius:5px}
+@media(max-width:740px){
+ #mtWindow{padding:7px 10px}
+ #mtWindow .mtLine{gap:6px 9px}
+ #mtWindow strong{flex-basis:100%}
+ #gapTrack{order:1;flex-basis:100%}
+ #mtWindow input[type=number]{width:81px}
+ #gapPages{margin-left:0}
+ #mtOptions .seg{flex-wrap:wrap}
+}
 @media print{#mtBar button,#mtReview button{display:none}}
 `;
 

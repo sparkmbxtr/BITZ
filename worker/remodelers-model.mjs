@@ -117,6 +117,64 @@ export function dyadModel(data) {
     }
     return {scope,hits};
   }
+  // Each dyad contributes at most two contiguous runs in its assigned control.
+  // Count runs before paging so a chromosome does not allocate millions of pairs.
+  function windowPairs(rows,c,view,options,aligned=null){
+    const {min,max,side,nearestOnly,shared}=options;
+    const runs=[];
+    let total=0,dyads=0;
+    const valid=Number.isInteger(min)&&Number.isInteger(max)&&min>=0&&min<=max&&max<=view.w;
+    const scope=rows.filter(t=>t.pairing==="matched"||(shared&&t.pairing==="shared"));
+    const masks=new Map();
+    if(aligned)for(const h of aligned){
+      if(h.end<view.start||h.start>view.end||h.n<2)continue;
+      for(let d=Math.max(view.start,h.start);d<=Math.min(view.end,h.end);d++)
+        masks.set(d,(masks.get(d)||0)|h.mask);
+    }
+    if(valid)for(const t of scope){
+      const active=T[t.i].coords[c]||[],control=T[t.mock].coords[c]||[];
+      if(!control.length)continue;
+      for(let j=lower(active,view.start);j<active.length&&active[j]<=view.end;j++){
+        const d=active[j];
+        if(aligned&&!(masks.get(d)&t.bit))continue;
+        const closest=nearest(control,d),gap=Math.abs(closest-d);
+        if(nearestOnly&&(gap<min||gap>max))continue;
+        const lo=nearestOnly?gap:min,hi=nearestOnly?gap:max;
+        const before=total;
+        function add(left,right){
+          const a=lower(control,Math.max(left,view.start));
+          const b=lower(control,Math.min(right,view.end)+1);
+          if(b<=a)return;
+          runs.push({t,active,control,d,closest,a,b,offset:total});
+          total+=b-a;
+        }
+        // A zero gap belongs to Either only, and appears exactly once.
+        if(side!=="right")add(d-hi,d-Math.max(1,lo));
+        if(side!=="left")add(d+Math.max(side==="right"?1:0,lo),d+hi);
+        if(total!==before)dyads++;
+      }
+    }
+    // Keep comparisons at the same coordinate together across conditions.
+    runs.sort((a,b)=>a.d-b.d);
+    let next=0;
+    for(const run of runs){run.offset=next;next+=run.b-run.a;}
+    function page(offset,size){
+      const found=[];
+      for(const r of runs){
+        if(r.offset>=offset+size)break;
+        if(r.offset+r.b-r.a<=offset)continue;
+        const first=r.a+Math.max(0,offset-r.offset);
+        const last=Math.min(r.b,r.a+offset+size-r.offset);
+        for(let i=first;i<last;i++){
+          const m=r.control[i];
+          found.push({...r.t,active:r.active,control:r.control,d:r.d,m,delta:m-r.d,closest:r.closest,
+            pairKey:r.t.i+"_"+r.d+"_"+m});
+        }
+      }
+      return found;
+    }
+    return {valid,scope,total,dyads,page};
+  }
   // MT screening starts with agreement, before looking at controls. A condition
   // with a competing mock must never disappear just to improve the gap score.
   function mtScan(rows,mode,limit,shared,mt){
@@ -309,7 +367,7 @@ export function dyadModel(data) {
     return origin+". Intergenic means the centre lies outside the annotated gene intervals. "+
       (around.length?"The inferred 147 bp window overlaps "+around.join(" and ")+".":"The inferred 147 bp window overlaps no listed gene.");
   }
-  return {catalog,lower,nearest,pair,bounds,scan,mtScan,rankHits,leaders,reverseScan,checkOrder,atlasOrder,annotation};
+  return {catalog,lower,nearest,pair,bounds,scan,windowPairs,mtScan,rankHits,leaders,reverseScan,checkOrder,atlasOrder,annotation};
 }
 
 // Decode the pinned UCSC sacCer3.2bit file. Its index contains 17 chromosomes with no N blocks.

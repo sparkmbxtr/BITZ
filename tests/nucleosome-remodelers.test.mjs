@@ -291,3 +291,40 @@ test("MT shared controls require opt-in and isolation uses the complete centred 
   tracks[31].coords.I=[1250];
   assert.equal(find({fit:true}).length,0);
 });
+
+test("visible MT pairs cover the Cartesian product once per track, including zero and both edges",()=>{
+  const tracks=fixtureTracks();
+  tracks[0].coords.I=[99,100,150,200,201];
+  tracks[6].coords.I=[99,100,120,150,180,200,201];
+  const {catalog,windowPairs}=dyadModel({tracks,lengths:{I:800}});
+  const find=opts=>windowPairs([catalog[0]],"I",{start:100,end:200,w:101},{min:0,max:101,side:"both",...opts});
+  const all=find({});
+  assert.equal(all.total,15);
+  assert.equal(all.dyads,3);
+  const pages=[0,4,8,12].flatMap(i=>all.page(i,4));
+  assert.deepEqual(pages.map(r=>[r.d,r.m]),[100,150,200].flatMap(d=>[100,120,150,180,200].map(m=>[d,m])));
+  assert.equal(find({max:0}).total,3);
+  assert.equal(find({min:100}).total,2);
+  assert.equal(find({min:101}).total,0);
+  assert.equal(find({side:"left"}).total,6);
+  assert.equal(find({side:"right"}).total,6);
+  assert.equal(find({nearestOnly:true}).total,3);
+  assert.equal(find({min:20,max:20,nearestOnly:true}).total,0);
+  assert.equal(find({max:102}).valid,false);
+});
+
+test("visible MT pairs respect shared control opt-in, aligned track masks and full chromosome lengths",()=>{
+  const tracks=fixtureTracks();
+  tracks[23].coords.I=[100,5000];tracks[24].coords.I=[100,6000];
+  tracks[31].coords.I=[100,15001];
+  const {catalog,windowPairs,scan}=dyadModel({tracks,lengths:{I:15001}});
+  const rows=catalog.filter(t=>[23,24,4].includes(t.i));
+  const options={min:0,max:15001,side:"both",shared:true};
+  const query=(opts,aligned)=>windowPairs(rows,"I",{start:1,end:15001,w:15001},{...options,...opts},aligned);
+  assert.equal(query({shared:false}).total,0);
+  assert.equal(query({}).total,8);
+  assert.equal(query({min:14901}).total,2);
+  const aligned=scan(rows,"","overlap",0,null,true).hits;
+  assert.equal(query({},aligned).total,4);
+  assert.deepEqual(query({max:0},aligned).page(0,3).map(t=>t.i),[24,23]);
+});
