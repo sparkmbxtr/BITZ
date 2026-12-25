@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { labelEntrances } from '../worker/lab-entrances.mjs';
+import { labelEntrances, renderLabPage } from '../worker/lab-entrances.mjs';
 
 // Synthetic scene with independent wall placements and an unrelated heading.
 const number = 'Num=text("21",28,25,({line:q})=>q("21",0,0,28,25,20,Font))';
@@ -15,12 +15,12 @@ test('Building 21 uses one road-facing line and three centred lines on the narro
   assert.ok(result.includes(number));
   assert.ok(result.includes(side+',put(123,8.5,4.2,1.58,0.9,1,0.9,!0,'));
   assert.equal(labelEntrances(result),result);
-  const lines = [];
+  const lines = [], tops = [];
   const text = (name,w,h,make) => {
     const rows = [];
     make({line:(s,x,y,width,height)=>{
       assert.ok(x>=0 && y>=0 && x+width<=w && y+height<=h);
-      if (name.endsWith('Laboratory')) assert.equal(2*x+width,w);
+      if (name.endsWith('Laboratory')) { assert.equal(2*x+width,w); tops.push(y); }
       rows.push(s);
     }});
     return rows;
@@ -28,6 +28,7 @@ test('Building 21 uses one road-facing line and three centred lines on the narro
   const script = result.split('<script>')[1].split('</script>')[0];
   const run = new Function('text','put','Font',script+';return Name;');
   const front = run(text,(...args)=>lines.push(args[8]),{});
+  assert.equal(tops[1]-tops[0],tops[2]-tops[1]);
   assert.deepEqual(front,['Bioengineering Transformation Lab']);
   assert.deepEqual(lines,[['21'],['21'],['Bioengineering','Transformation','Laboratory']]);
 });
@@ -36,4 +37,15 @@ test('Leave unrelated or ambiguous model versions unchanged',()=>{
   for (const input of [html.replace(side,''),html+side,html.replace(title,'Name=null'),html+html,'']) {
     assert.equal(labelEntrances(input),input);
   }
+});
+
+test('The viewer header and byline change without affecting the logo clock or document title',()=>{
+  const head='<title>Transformation Lab</title><style></style><time>1223261444</time>';
+  const footer='<footer><div id="credit">// RESTRICTED <span class="byline"><strong>1223261444</strong> '+
+    '<b>CSR#BAYERN</b></span> for Gemeinde Oberschneiding · Made for A, B, C //</div></footer>';
+  const result=renderLabPage(head+html+footer);
+  assert.ok(result.startsWith('<title>Transformation Lab</title>'));
+  assert.ok(result.includes('<time>1223261444</time><h1>Bioengineering Transformation Lab</h1>'));
+  assert.ok(result.endsWith(footer.replace('1223261444','1225261555').replace(' · Made for A, B, C','')));
+  assert.equal(renderLabPage(result),result);
 });

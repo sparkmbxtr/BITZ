@@ -29,12 +29,47 @@ export function labelEntrances(html) {
   const [original,put,finish,x,y,height] = door[0];
   const front = title+'='+letters+'("Bioengineering Transformation Lab",264,20,({line:draw})=>'+
     'draw("Bioengineering Transformation Lab",0,3,264,14,35))';
-  const side = letters+'("Bioengineering Transformation Laboratory",180,66,({line:draw})=>{'+
+  // Equal 25-unit line pitch. The first and last lines include descenders.
+  const side = letters+'("Bioengineering Transformation Laboratory",180,70,({line:draw})=>{'+
     'draw("Bioengineering",5,0,170,20,35);'+
-    'draw("Transformation",0,26,180,16,35);'+
-    'draw("Laboratory",29,47,122,19,35)})';
+    'draw("Transformation",0,25,180,16,35);'+
+    'draw("Laboratory",29,50,122,20,35)})';
   const caption = put+'('+[finish,x,y,Number(height)-0.42,0.9,1,0.9,'!0',side,0,'Math.PI'].join(',')+')';
   return html.replace(signs[0],()=>signs[0].slice(0,signs[0].lastIndexOf(','+title+'='))+','+front)
     .replace(original,()=>original+','+caption)
     .replace('<canvas id="scene" ', '<canvas id="scene" aria-description="Building 21 is marked Bioengineering Transformation Lab at one entrance and Bioengineering Transformation Laboratory at the other." ');
+}
+
+// Keep the screen title clear of the map controls and the SPARK clock.
+const headingStyles = `@media screen and (max-width:1250px){
+  header h1{max-width:13em;font-size:19px}
+}
+@media screen and (max-width:850px){
+  header{top:8px}header h1{font-size:16px;line-height:1.12;max-width:10em}
+}
+@media screen and (max-width:550px){
+  header h1{width:110px;font-size:14px}header small{line-height:1.2}
+  .street header{top:5px}
+}
+@media screen and (max-width:430px){
+  header h1{width:94px;font-size:12px}
+}
+@media screen and (max-width:390px){
+  header h1{width:80px;font-size:10.5px}
+}
+@media screen and (max-width:350px){
+  header h1{width:74px;font-size:10px}.street header{padding-right:5px}
+}`;
+
+export function renderLabPage(html) {
+  const byline='<span class="byline"><strong>';
+  const heading='<h1>Transformation Lab</h1>';
+  let page=labelEntrances(html)
+    .replace(byline+'1223261444</strong>',byline+'1225261555</strong>')
+    .replace(/(for Gemeinde Oberschneiding) · Made for [^<\/]+(?= \/\/<\/div><\/footer>)/,'$1');
+  if (page.includes(heading)) {
+    page=page.replace(heading,'<h1>Bioengineering Transformation Lab</h1>')
+      .replace('</style>',headingStyles+'</style>');
+  }
+  return page;
 }

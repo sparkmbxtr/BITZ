@@ -1,4 +1,4 @@
-import { labelEntrances } from './lab-entrances.mjs';
+import { renderLabPage } from './lab-entrances.mjs';
 import { publishLab } from "./lab-release.mjs";
 // Only the SPARK host serves these routes. The model never enters the public assets directory.
 import {ADDITIONAL_ENROLLMENT,verifyExtraMonitorPassword} from "./monitor-extra-password.mjs";
@@ -245,8 +245,6 @@ export async function routeLab(request,env){
   const stream=request.method==="HEAD"?null:new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
   if(glb)return response(stream,200,{"Content-Type":"model/gltf-binary","Content-Disposition":'attachment; filename="Transformation.glb"'});
   if(!stream)return response(null);
-  const html=await new Response(stream).text();
-  const byline='<span class="byline"><strong>';
-  return response(labelEntrances(html.replace(byline+'1223261444</strong>',byline+'1225261555</strong>')));
+  return response(renderLabPage(await new Response(stream).text()));
  }catch{return response("Private viewer temporarily unavailable.",503)}
 }
