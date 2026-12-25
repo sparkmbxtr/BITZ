@@ -34,7 +34,7 @@ async function readStopForm(request){
 function confirmOwnerAction(op,state,status=200,message=""){
  const stop=op==="lab-stop";
  const title=stop?"Stop lab":"Disable all privileged access";
- const effect=stop?"This closes the lab for everyone, including you, until you reopen it.":"This signs out all lab guests and disables their access phrase. You stay signed in.";
+ const effect=stop?"This closes the lab for everyone, including you, until you reopen it.":"This signs out all lab guests and disables all guest passwords. You stay signed in.";
  return response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
  <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · SPARK</title>
  <style>
@@ -71,10 +71,24 @@ async function ownerShutdown(request,env,state,self,op){
 }
 function guestSetup(state,managed){
  if(!managed)return state.available?"Access secret configured.":"Guest access is off.";
- if(state.mode!=="owner")return state.enabled?"Guest access is enabled.":"Guest access is off.";
- return `<p>${state.available?"Guest phrase saved. Guest access is still off.":"Guest access is off. Save a new phrase before enabling it."}</p>
- <details ${state.available?"":"open"}><summary>${state.available?"Replace":"Set"} lab guest phrase</summary>
- <form action="/lab/save" method="post" autocomplete="off">
+ const adding=state.mode==="open";
+ const numbers=state.guestNumbers??[];
+ const owner=state.separate?"Lab":"SPARK";
+ if(state.mode==="stopped"||(adding&&!numbers.length))return "Guest access is off.";
+ const list=adding?`<h2>Guest passwords</h2>
+ <p>Logins shows the password number for each new lab sign-in. Removing a password also signs out everyone who used it.</p>
+ ${numbers.map(n=>`<details><summary>Password ${n} · Remove</summary>
+ <form action="/lab/remove" method="post" autocomplete="off">
+ <input type="hidden" name="epoch" value="${state.epoch}">
+ <input type="hidden" name="number" value="${n}">
+ <p>${numbers.length===1?"This is the last guest password. Only the owner will have access.":"The other password and its sessions will stay active."} Removed passwords cannot be reused.</p>
+ <label>${owner} owner access phrase<input name="password" type="password" autocomplete="off" required maxlength="256"></label>
+ <button style="background:#ad3434">Remove Password ${n}</button></form></details>`).join("")}`:"";
+ if(numbers.length>=2)return list;
+ return list+`<p>${adding?"A second password will work immediately and only for the lab.":state.available?"Guest phrase saved. Guest access is still off.":"Guest access is off. Save a new phrase before enabling it."}</p>
+ <details ${state.available?"":"open"}><summary>${adding?"Add a second guest password":(state.available?"Replace":"Set")+" lab guest phrase"}</summary>
+ <form action="/lab/${adding?"add":"save"}" method="post" autocomplete="off">
+ ${adding?'<input type="hidden" name="existing" value="'+numbers[0]+'">':""}
  <input type="hidden" name="epoch" value="${state.epoch}">
  <label for="ownerConfirm">${state.separate?"Lab":"SPARK"} owner access phrase</label>
  <input id="ownerConfirm" type="password" name="password" autocomplete="off" required maxlength="256">
@@ -82,7 +96,7 @@ function guestSetup(state,managed){
  <input id="newLab" type="password" name="guest" autocomplete="new-password" autocapitalize="off" required maxlength="256">
  <label for="repeatLab">Repeat guest phrase</label>
  <input id="repeatLab" type="password" name="repeat" autocomplete="new-password" autocapitalize="off" required maxlength="256">
- <button>Save phrase and keep access off</button></form></details>`;
+ <button>${adding?"Add guest password":"Save phrase and keep access off"}</button></form></details>`;
 }
 function migrateOwner(state){
  if(state.separate||state.mode!=="owner")return "";
@@ -98,16 +112,24 @@ function migrateOwner(state){
  <input id="repeatOwner" type="password" name="repeat" autocomplete="new-password" autocapitalize="off" required maxlength="256">
  <button>Separate lab owner login</button></form></details>`;
 }
-async function savePhrase(request,env,state,self,migrate=false){
- if(!self.owner||(migrate?state.separate:!managedLab(env))||state.mode!=="owner")return response("Forbidden",403);
+async function savePhrase(request,env,state,self,migrate=false,action="save"){
+ const add=action==="add",remove=action==="remove";
+ if(!self.owner||(migrate?state.separate:!managedLab(env))||state.mode!==((add||remove)?"open":"owner"))return response("Forbidden",403);
  const form=await readStopForm(request);
- if(!form||["password","guest","repeat","epoch"].some(k=>form.getAll(k).length!==1))return response("Invalid form",400);
+ const fields=remove?["password","epoch","number"]:["password","guest","repeat","epoch",...(add?["existing"]:[])];
+ if(!form||fields.some(k=>form.getAll(k).length!==1))return response("Invalid form",400);
  if(form.get("epoch")!==String(state.epoch))return response("Refresh the owner page.",409);
  const digest="owner-shutdown:"+self.digest;
  if(!await trackLogin(env,{op:"lab-limit",digest}))return response("Try again later.",429);
  const hash=env.NUCLEOSOME_PASSWORD_HASH||env.DASHBOARD_PASSWORD_HASH||"";
  if(!(state.separate?await matchesLabOwner(env,form.get("password")):await verifyMonitorPassword(form.get("password"),hash)))return response("Owner phrase not accepted.",403);
  await trackLogin(env,{op:"lab-success",digest});
+ if(remove){
+  const number=Number(form.get("number"));
+  if(!state.guestNumbers?.includes(number))return response("Refresh the owner page.",409);
+  const result=await trackLogin(env,{op:"lab-remove",digest:self.digest,epoch:state.epoch,keyId:await labKeyId(env),number});
+  return result?redirect("/lab/owner"):response("Access changed. Refresh the owner page.",409);
+ }
  const next=form.get("guest");
  if(next!==form.get("repeat")||!next.trim()||next.length>256||await verifyMonitorPassword(next,hash)||
     await verifyExtraMonitorPassword(next,env)||await verifyExtraMonitorPassword(next,env,ADDITIONAL_ENROLLMENT))
@@ -121,13 +143,13 @@ async function savePhrase(request,env,state,self,migrate=false){
   await trackLogin(env,{op:"logout",digest:self.digest});
   return response(null,303,{"Location":"/lab/owner","Set-Cookie":monitorSession.expiredCookie()});
  }
- const saved=await trackLogin(env,{op:"lab-save",digest:self.digest,epoch:state.epoch,...await labCandidate(env,next)});
+ const saved=await trackLogin(env,{op:"lab-save",additional:add,existing:Number(form.get("existing")),digest:self.digest,epoch:state.epoch,...await labCandidate(env,next)});
  return saved?redirect("/lab/owner"):response("Phrase unchanged. Refresh the owner page and choose an unused phrase.",409);
 }
 function controls(state){
  const button=(op,title,color="#326c54")=>`<form method="post" action="/lab/${op}"><input type="hidden" name="epoch" value="${state.epoch}"><button style="width:100%;margin:12px 0;padding:14px;background:${color};color:white;font-weight:bold">${title}</button></form>`;
  if(state.mode==="stopped")return "<p>The model is closed. Prior access passwords remain disabled.</p>"+button("private","Reopen for me only");
- const revoke=state.mode==="open"?button("disable","Disable all privileged access","#98411f")+"<p>Ends all lab guest sessions and disables their password. Your owner session stays active.</p>":"";
+ const revoke=state.mode==="open"?button("disable","Disable all privileged access","#98411f")+"<p>Ends all lab guest sessions and disables all guest passwords. Your owner session stays active.</p>":"";
  return revoke+button("stop","Stop lab","#ad3434")+(state.mode==="owner"?(state.available&&state.ready?button("open","Enable the new password"):"<p>Only you can open the model.</p>"):"");
 }
 function consolePage(self,state,managed){
@@ -150,7 +172,7 @@ export async function routeLab(request,env){
  try{
   if(path==="/lab/releases")return await publishLab(request,env);
   const post=request.method==="POST";
-  if(post? !["/lab/owner-key","/lab/save","/lab/logout","/lab/install","/lab/stop","/lab/disable","/lab/private","/lab/open"].includes(path):!["GET","HEAD"].includes(request.method))return response("Method not allowed",405);
+  if(post? !["/lab/owner-key","/lab/save","/lab/add","/lab/remove","/lab/logout","/lab/install","/lab/stop","/lab/disable","/lab/private","/lab/open"].includes(path):!["GET","HEAD"].includes(request.method))return response("Method not allowed",405);
   if(post&&request.headers.get("origin")!==url.origin)return response("Forbidden",403);
   const state=await readLabStatus(env);
   if(page&&!post&&request.headers.get("X-Access-State")==="1")return response(JSON.stringify({label:accessLabel(state)}),200,{"Content-Type":"application/json"});
@@ -166,7 +188,7 @@ export async function routeLab(request,env){
   if(!self)return page?response(loginPage(request,true,state)):response("Sign in required",401);
   const store=env.CONTEXT_LOG.getByName("nucleosome-progress");
   if(post&&path==="/lab/owner-key")return await savePhrase(request,env,state,self,true);
-  if(post&&path==="/lab/save")return await savePhrase(request,env,state,self);
+  if(post&&["/lab/save","/lab/add","/lab/remove"].includes(path))return await savePhrase(request,env,state,self,false,path.slice(5));
   if(post&&["/lab/stop","/lab/disable","/lab/private","/lab/open"].includes(path)){
    if(!self.owner)return response("Forbidden",403);
    const op="lab-"+path.slice(5);

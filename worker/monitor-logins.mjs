@@ -10,6 +10,7 @@ export class MonitorLogins {
       started INTEGER NOT NULL, seen INTEGER NOT NULL, expires INTEGER NOT NULL,
       ended INTEGER, reason TEXT, attempts INTEGER DEFAULT 0, reset_at INTEGER DEFAULT 0)`);
     sql.exec("CREATE TABLE IF NOT EXISTS monitor_session_policy (id INTEGER PRIMARY KEY, legacy_cutoff INTEGER NOT NULL)");
+    sql.exec("CREATE TABLE IF NOT EXISTS lab_login_method(session_id TEXT PRIMARY KEY NOT NULL,number INTEGER NOT NULL)");
   }
   apply(e,now=Date.now()) {
     const exec=(statement,...args)=>this.sql.exec(statement,...args);
@@ -22,19 +23,25 @@ export class MonitorLogins {
       exec("INSERT INTO lab_limits VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1",e.digest,now+900000);
       return get("SELECT attempts FROM lab_limits WHERE bucket=?",e.digest).attempts<=8;
     }
-    if(["lab-owner-set","lab-owner-match","lab-state","lab-save","lab-match","lab-disable","lab-stop","lab-private","lab-open"].includes(e.op))return labPolicy(this.sql,e,now);
+    if(["lab-owner-set","lab-owner-match","lab-state","lab-save","lab-remove","lab-match","lab-disable","lab-stop","lab-private","lab-open"].includes(e.op))return labPolicy(this.sql,e,now);
     let r=find();
-    const insert=(kind)=>{
+    const prune=()=>{
       exec("DELETE FROM monitor_sessions WHERE started < ?",now-30*day);
+      exec("DELETE FROM lab_login_method WHERE session_id NOT IN (SELECT id FROM monitor_sessions)");
+    };
+    const insert=(kind)=>{
+      prune();
       exec(`INSERT INTO monitor_sessions(digest,id,kind,device,started,seen,expires)
         VALUES(?,?,?,?,?,?,?)`,e.digest,crypto.randomUUID(),kind,e.device,kind==="lab"?now:e.expires-7*day,now,e.expires);
       r=find();
     };
     if(e.op==="start"){
       if(r || !["main","additional","guest","lab","lab-owner"].includes(e.kind) || e.expires<=now)return null;
-      if(e.kind==="lab"&&!labPolicy(this.sql,{op:"lab-admit",tag:e.tag,keyId:e.keyId,proof:e.proof},now))return null;
+      const admission=e.kind==="lab"?labPolicy(this.sql,{op:"lab-admit",tag:e.tag,keyId:e.keyId,proof:e.proof},now):true;
+      if(!admission)return null;
       if(e.kind==="lab-owner"&&!labPolicy(this.sql,{op:"lab-owner-match",proof:e.proof},now))return null;
       insert(e.kind);
+      if(admission.number)exec("INSERT INTO lab_login_method VALUES(?,?)",r.id,admission.number);
       if(e.previous && e.previous!==e.digest)
         exec("UPDATE monitor_sessions SET ended=?,reason='replaced' WHERE digest=? AND ended IS NULL AND expires>?",now,e.previous,now);
     }
@@ -58,9 +65,9 @@ export class MonitorLogins {
     // The filter is a fixed SQL fragment, never request input.
     const scope=labOnly?"kind IN ('lab','lab-owner')":separate?"kind NOT IN ('lab','lab-owner')":"1";
     if(e.op==="list"){
-      exec("DELETE FROM monitor_sessions WHERE started < ?",now-30*day);
-      return exec("SELECT id,kind,device,started,seen,expires,ended,reason FROM monitor_sessions WHERE "+scope+" ORDER BY started DESC,id DESC").toArray()
-        .map(row=>({...row,current:row.id===r.id,state:row.reason || (row.expires<=now?"expired":"active")}));
+      prune();
+      return exec("SELECT id,kind,device,started,seen,expires,ended,reason,number FROM monitor_sessions LEFT JOIN lab_login_method ON session_id=id WHERE "+scope+" ORDER BY started DESC,id DESC").toArray()
+        .map(({number,...row})=>({...row,...(number?{labPasswordNumber:number}:{}),current:row.id===r.id,state:row.reason || (row.expires<=now?"expired":"active")}));
     }
     if(e.op==="attempt"){
       if(r.reset_at>now && r.attempts>=5)return false;

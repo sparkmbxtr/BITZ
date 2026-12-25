@@ -111,7 +111,8 @@ function ownerDialog(markup){
         const line=add($("rows"),"div","","row"+(active?"":" past"));
         const info=add(line,"div","","info"), title=add(info,"div","","top");
         add(title,"b",row.device);
-        add(title,"span",method[row.kind],"tag");
+        add(title,"span",row.kind==="lab"&&row.labPasswordNumber
+          ?"Lab guest · Password "+row.labPasswordNumber:method[row.kind],"tag");
         if(row.current)add(title,"span","This browser","tag");
         add(info,"small","Signed in "+fmt(row.started)+" · Last seen "+fmt(row.seen));
         if(!active)add(info,"small",row.state[0].toUpperCase()+row.state.slice(1)+" "+fmt(row.ended||row.expires));

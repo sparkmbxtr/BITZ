@@ -7,6 +7,13 @@ export function labPolicy(sql,event,now=Date.now()){
  run("INSERT OR IGNORE INTO lab_policy VALUES(1,'open',0)");
  run("CREATE TABLE IF NOT EXISTS lab_credential_tags(tag TEXT PRIMARY KEY,retired INTEGER NOT NULL)");
  run("CREATE TABLE IF NOT EXISTS lab_guest_marker(singleton INTEGER PRIMARY KEY,tag TEXT NOT NULL,proof TEXT NOT NULL,key_id TEXT NOT NULL)");
+ run("CREATE TABLE IF NOT EXISTS lab_password_counter(id INTEGER PRIMARY KEY,last_number INTEGER NOT NULL)");
+ if(!first("SELECT 1 FROM lab_password_counter WHERE id=1")){
+  run("INSERT INTO lab_password_counter SELECT 1,COALESCE(MAX(singleton),0) FROM lab_guest_marker");
+  // Only active sessions predate this change with an unambiguous managed password.
+  if(first("SELECT 1 FROM lab_guest_marker WHERE singleton=1"))
+   run("INSERT OR IGNORE INTO lab_login_method SELECT id,1 FROM monitor_sessions WHERE kind='lab' AND ended IS NULL AND expires>?",now);
+ }
  run("CREATE TABLE IF NOT EXISTS lab_owner_marker(singleton INTEGER PRIMARY KEY,proof TEXT NOT NULL)");
  const owner=first("SELECT proof FROM lab_owner_marker WHERE singleton=1");
  const state=()=>first("SELECT mode,epoch FROM lab_policy WHERE singleton=1");
@@ -16,15 +23,18 @@ export function labPolicy(sql,event,now=Date.now()){
  const retired=valid&&!!first("SELECT 1 FROM lab_credential_tags WHERE tag=? AND retired=1",tag);
  const keyId=event.keyId;
  const managed=typeof keyId==="string"&&/^[a-f0-9]{64}$/.test(keyId);
- const saved=managed?first("SELECT tag,proof FROM lab_guest_marker WHERE singleton=1 AND key_id=?",keyId):null;
- const matches=()=>!!saved&&saved.tag===tag&&saved.proof===event.proof;
- if(op==="lab-state")return {...current,separate:!!owner,available:managed?!!saved:valid&&!retired};
+ // Keep the original marker as password 1. Never recycle numbers in the login history.
+ const entries=managed?run("SELECT singleton AS number,tag,proof FROM lab_guest_marker WHERE key_id=? ORDER BY singleton",keyId).toArray():[];
+ const saved=entries[0];
+ const match=valid&&!retired&&entries.find(row=>row.tag===tag&&row.proof===event.proof);
+ if(op==="lab-state")return {...current,separate:!!owner,available:managed?!!saved:valid&&!retired,
+    ...(managed?{guestNumbers:entries.map(row=>row.number)}:{})};
  if(op==="lab-owner-match")return !!owner&&owner.proof===event.proof;
- if(op==="lab-match")return managed&&valid&&!retired&&matches();
+ if(op==="lab-match")return !!match;
  if(op==="lab-admit"){
-  if(current.mode!=="open"||!valid||retired||(managed&&!matches()))return false;
+  if(current.mode!=="open"||!valid||retired||(managed&&!match))return false;
   run("INSERT OR IGNORE INTO lab_credential_tags VALUES(?,0)",tag);
-  return true;
+  return managed?{number:match.number}:true;
  }
  // Recheck the active owner session in the same transaction as the access change.
  const actor=first("SELECT kind FROM monitor_sessions WHERE digest=? AND ended IS NULL AND expires>?",event.digest,now);
@@ -40,14 +50,29 @@ export function labPolicy(sql,event,now=Date.now()){
   return state();
  }
  if(actor?.kind!==(owner?"lab-owner":"main"))return null;
+ if(op==="lab-remove"){
+  const entry=entries.find(row=>row.number===event.number);
+  if(!entry||current.mode!=="open"||event.epoch!==current.epoch)return null;
+  run("INSERT OR REPLACE INTO lab_credential_tags VALUES(?,1)",entry.tag);
+  run("DELETE FROM lab_guest_marker WHERE singleton=?",entry.number);
+  run("UPDATE monitor_sessions SET ended=?,reason='revoked' WHERE kind='lab' AND ended IS NULL AND (id IN (SELECT session_id FROM lab_login_method WHERE number=?) OR id NOT IN (SELECT session_id FROM lab_login_method))",now,entry.number);
+  if(entries.length===1)run("UPDATE lab_policy SET mode='owner',epoch=epoch+1 WHERE singleton=1");
+  return state();
+ }
  if(op==="lab-save"){
-  if(current.mode!=="owner"||event.epoch!==current.epoch||!managed||!valid||retired||
+  const add=event.additional===true;
+  if(current.mode!==(add?"open":"owner")||event.epoch!==current.epoch||!managed||!valid||retired||
      typeof event.proof!=="string"||!/^[a-f0-9]{64}$/.test(event.proof))return null;
-  if(saved?.tag===tag)return null;
-  run("UPDATE lab_credential_tags SET retired=1");
-  run("INSERT OR REPLACE INTO lab_guest_marker VALUES(1,?,?,?)",tag,event.proof,keyId);
+  if(add&&(entries.length!==1||saved.number!==event.existing))return null;
+  if(first("SELECT 1 FROM lab_guest_marker WHERE tag=?",tag))return null;
+  if(!add){
+   run("UPDATE lab_credential_tags SET retired=1");
+   run("DELETE FROM lab_guest_marker");
+  }
+  run("UPDATE lab_password_counter SET last_number=last_number+1 WHERE id=1");
+  run("INSERT INTO lab_guest_marker SELECT last_number,?,?,? FROM lab_password_counter WHERE id=1",tag,event.proof,keyId);
   run("INSERT OR REPLACE INTO lab_credential_tags VALUES(?,0)",tag);
-  run("UPDATE lab_policy SET epoch=epoch+1 WHERE singleton=1");
+  if(!add)run("UPDATE lab_policy SET epoch=epoch+1 WHERE singleton=1");
   return state();
  }
  if(op==="lab-stop"||op==="lab-disable"){
