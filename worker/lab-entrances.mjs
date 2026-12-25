@@ -1,4 +1,4 @@
-// Page-only lettering for the two No. 21 entrances. The signed package,
+// Viewer-only adjustments. The signed package,
 // downloadable GLB, other building signs and document title remain unchanged.
 // Inspect only small regions around the literal markers. Scanning the whole
 // embedded scene with variable-length regexes would delay each page load.
@@ -65,10 +65,35 @@ const viewerStyles = `@media screen {
   header h1{width:74px;font-size:10px}.street header{padding-right:5px}
 }`;
 
+// The rear crate is one contiguous group in the street scene. Match its
+// green material, bottles, caps and both labels, leaving the following
+// draw call intact. Skip unknown or ambiguous versions of the scene.
+function removeCourtyardCrate(html) {
+  const marker='=1066809;';
+  const at=html.indexOf(marker);
+  if (at<0 || at!==html.lastIndexOf(marker)) return html;
+  const start=html.lastIndexOf('let ',at);
+  if (start<0 || at-start>100) return html;
+  const group=html.slice(start,start+720);
+  const crate=/^let ([\w$]+)=-?[\d.]+,([\w$]+)=-?[\d.]+,([\w$]+)=1066809;([\w$]+)\(\3,\1,\2,[^()]+\);/;
+  const match=crate.exec(group);
+  if (!match) return html;
+  const draw=match[4];
+  const label=group.indexOf(draw+'(15131092,');
+  if (label<0) return html;
+  const end=group.indexOf('),'+draw+'(',label);
+  if (end<0) return html;
+  const part=group.slice(match[0].length,end+1);
+  if (!part.startsWith('for(let ') || !part.includes('<4;') || /[<>"'`]/.test(part.replace('<4;',''))) return html;
+  const calls=part.split(draw+'(').slice(1).map(call=>call.split(',',1)[0]);
+  if (calls.join(',')!==[match[3],match[3],match[3],3156513,10982258,1193829,15131092].join(',')) return html;
+  return html.slice(0,start)+html.slice(start+end+2);
+}
+
 export function renderLabPage(html) {
   const byline='<span class="byline"><strong>';
   const heading='<h1>Transformation Lab</h1>';
-  let page=labelEntrances(html)
+  let page=labelEntrances(removeCourtyardCrate(html))
     .replace('<span class="restriction">// ', '<span class="restriction">')
     .replace(byline+'1223261444</strong>',byline+'1225261555</strong>')
     .replace(/for Gemeinde Oberschneiding(?: · Made for [^<\/]+)? \/\/(?=<\/div><\/footer>)/,

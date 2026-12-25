@@ -51,3 +51,16 @@ test('The viewer header and byline change without affecting the logo clock or do
   assert.ok(result.endsWith('<span class="partners">Gemeinde Oberschneiding <span class="agenda">Hightech Agenda Bayern</span></span></div></footer>'));
   assert.equal(renderLabPage(result),result);
 });
+
+test('Only the complete rear crate group is removed, with both adjacent objects preserved',()=>{
+  const crate='let x=2,z=-3,green=1066809;box(green,x,z,1);'+
+    'for(let a of[-1,1]){box(green,x,a),box(green,z,a);for(let b of[-1,1])box(green,a,b)}'+
+    'for(let n=0;n<4;n++)for(let a of[-1,1])box(3156513,n,a),box(10982258,n,a);'+
+    'box(1193829,x,z),box(15131092,x,z),';
+  const before='<script>box(1,2,3);', after='box(4,5,6),box(7,8,9);</script>';
+  const scene=before+crate+after;
+  assert.equal(renderLabPage(scene),before+after);
+  for(const other of [scene+scene,scene.replace('10982258','22'),scene.replace('15131092','23'),before+crate.slice(0,-1)]) {
+    assert.equal(renderLabPage(other),other);
+  }
+});
